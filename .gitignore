@@ -1,0 +1,12 @@
+/target
+.omc/
+/local/
+*.pcap
+*.pcapng
+*.zip
+
+# Private working notes: contain device identifiers and local paths.
+/resume.md
+/docs/project-status.md
+/docs/capture-windows-usbpcap.md
+/docs/superpowers/
