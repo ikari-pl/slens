@@ -10,7 +10,7 @@ struct Params {
   pattern: u32,
   swap: u32,
   pixel_cm: f32,
-  pad: f32,
+  cell: u32,          // which vernier strip to show
 }
 
 @group(0) @binding(0) var<uniform> p: Params;
@@ -58,7 +58,20 @@ fn scene(frag: vec2f, side: f32) -> vec3f {
   return col;
 }
 
+// A strip with a phase ramp of one cycle. Seen from exactly `eye`, with a perfect model, the
+// bright bar is in the middle; anywhere else, its distance from there is the phase error.
+// Geometry shared with output.rs.
+fn vernier(frag: vec2f) -> vec3f {
+  let centre = vec2f(384.0 + 768.0 * f32(p.cell % 5u), 360.0 + 720.0 * f32(p.cell / 5u));
+  let d = frag - centre;
+  if (abs(d.x) > 366.0 || abs(d.y) > 66.0) { return vec3f(0.0); }
+  if (abs(d.x) > 360.0 || abs(d.y) > 60.0) { return vec3f(0.5); }
+  let ph = fract(phase(frag) + d.x / 720.0 + 0.5);
+  return step(abs(ph - 0.5), vec3f(0.05));
+}
+
 @fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  if (p.pattern == 4u) { return vec4f(vernier(pos.xy), 1.0); }
   var left: vec3f;
   var right: vec3f;
   switch p.pattern {

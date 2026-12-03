@@ -12,6 +12,8 @@ pub(crate) struct Frame {
     pub offset: f64,
     pub pattern: u32,
     pub swap: bool,
+    /// Vernier strip, 0 to 14, for pattern 4.
+    pub cell: u32,
 }
 
 impl Frame {
@@ -23,6 +25,7 @@ impl Frame {
             offset: 0.0,
             pattern: 0,
             swap: false,
+            cell: 0,
         }
     }
 }
@@ -170,7 +173,7 @@ impl Renderer {
             frame.pattern.to_le_bytes(),
             u32::from(frame.swap).to_le_bytes(),
             f(px),
-            [0; 4],
+            frame.cell.to_le_bytes(),
         ]
         .concat();
         queue.write_buffer(&self.params, 0, &params);

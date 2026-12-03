@@ -62,6 +62,8 @@ pub fn show_pattern(optics: Optics, options: PatternOptions) -> Result<(), Error
             z: 0.0,
         },
         base: options.eye,
+        side: -1.0,
+        cursor: (0.0, 0.0),
         stop: options.stop,
         running: None,
         result: Ok(()),
@@ -89,6 +91,9 @@ struct App {
     /// Adjustment by keyboard, on top of `base`.
     nudge: Eye,
     base: Eye,
+    /// Which eye is looking at the vernier: -1 left, 1 right.
+    side: f64,
+    cursor: (f64, f64),
     stop: Arc<AtomicBool>,
     running: Option<Running>,
     result: Result<(), Error>,
@@ -158,6 +163,44 @@ impl App {
         }
     }
 
+    /// A click on the vernier's bright bar: print the sample and go to the next strip.
+    fn click(&mut self) {
+        let mut f = self.frame.lock().unwrap();
+        if f.pattern != VERNIER {
+            return;
+        }
+        let centre = (
+            384.0 + 768.0 * f64::from(f.cell % 5),
+            360.0 + 720.0 * f64::from(f.cell / 5),
+        );
+        let (dx, dy) = (self.cursor.0 - centre.0, self.cursor.1 - centre.1);
+        if dx.abs() > 360.0 || dy.abs() > 60.0 {
+            return;
+        }
+        println!(
+            "SAMPLE side {} cell {} eye {:.3} {:.3} {:.3} pixel {:.0} {:.0} ramp {:+.4} offset {:+.3} pitch {:.5} slant {:.5}",
+            if self.side < 0.0 { "L" } else { "R" },
+            f.cell,
+            f.eye.x,
+            f.eye.y,
+            f.eye.z,
+            self.cursor.0,
+            self.cursor.1,
+            dx / 720.0,
+            f.offset,
+            f.pitch,
+            f.slant
+        );
+        f.cell = (f.cell + 1) % 15;
+        if f.cell == 0 {
+            self.side = -self.side;
+            println!(
+                "now the {} eye",
+                if self.side < 0.0 { "left" } else { "right" }
+            );
+        }
+    }
+
     fn key(&mut self, key: &Key) {
         let mut f = self.frame.lock().unwrap();
         match key {
@@ -167,7 +210,7 @@ impl App {
             Key::Named(NamedKey::ArrowUp) => self.nudge.y += 0.5,
             Key::Named(NamedKey::ArrowDown) => self.nudge.y -= 0.5,
             Key::Character(c) => match c.as_str() {
-                "1" | "2" | "3" | "4" => f.pattern = c.parse::<u32>().unwrap() - 1,
+                "1" | "2" | "3" | "4" | "5" => f.pattern = c.parse::<u32>().unwrap() - 1,
                 "-" => self.nudge.z -= 1.0,
                 "=" | "+" => self.nudge.z += 1.0,
                 "[" => f.offset -= 0.02,
@@ -176,6 +219,7 @@ impl App {
                 "P" => f.pitch += 0.0002,
                 "l" => f.slant -= 0.0002,
                 "L" => f.slant += 0.0002,
+                "e" => self.side = -self.side,
                 "s" => f.swap = !f.swap,
                 "r" => {
                     self.nudge = Eye {
@@ -192,7 +236,10 @@ impl App {
             },
             _ => return,
         }
-        f.eye = moved(self.base, self.nudge);
+        f.eye = aim(self.base, self.nudge, self.side, f.pattern);
+        if let Some(r) = &self.running {
+            r.window.set_cursor_visible(f.pattern == VERNIER);
+        }
         println!(
             "eye {:.2} {:.2} {:.2} cm  nudge {:+.2} {:+.2} {:+.2}  offset {:+.2}  pitch {:.4}  slant {:.4}  swap {}  pattern {}",
             f.eye.x,
@@ -210,9 +257,19 @@ impl App {
     }
 }
 
-fn moved(eye: Eye, by: Eye) -> Eye {
+const VERNIER: u32 = 4;
+/// Half the usual distance between the eyes, cm.
+const HALF_IPD: f64 = 3.25;
+
+/// The point to weave for: between the eyes, or one eye for the vernier.
+fn aim(eye: Eye, by: Eye, side: f64, pattern: u32) -> Eye {
+    let to_eye = if pattern == VERNIER {
+        side * HALF_IPD
+    } else {
+        0.0
+    };
     Eye {
-        x: eye.x + by.x,
+        x: eye.x + by.x + to_eye,
         y: eye.y + by.y,
         z: (eye.z + by.z).max(20.0),
     }
@@ -235,6 +292,12 @@ impl ApplicationHandler for App {
                 self.result = Err(Error::NotNative(size.width, size.height));
                 self.stop.store(true, Relaxed);
             }
+            WindowEvent::CursorMoved { position, .. } => self.cursor = (position.x, position.y),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: winit::event::MouseButton::Left,
+                ..
+            } => self.click(),
             WindowEvent::KeyboardInput {
                 event:
                     KeyEvent {
@@ -257,7 +320,8 @@ impl ApplicationHandler for App {
         }
         if let Some(eye) = self.live.as_ref().and_then(|l| l.try_iter().last()) {
             self.base = eye;
-            self.frame.lock().unwrap().eye = moved(eye, self.nudge);
+            let mut f = self.frame.lock().unwrap();
+            f.eye = aim(eye, self.nudge, self.side, f.pattern);
         }
         events.set_control_flow(ControlFlow::WaitUntil(
             Instant::now() + Duration::from_millis(4),

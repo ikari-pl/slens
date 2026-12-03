@@ -32,7 +32,8 @@ enum Cmd {
     /// Show woven test patterns for a fixed eye position, full screen.
     ///
     /// The lens is on while this runs and the display may change mode. Keys: 1 red/blue,
-    /// 2 white/black, 3 depth scene, 4 phase slices; arrows and -/= move the eye position;
+    /// 2 white/black, 3 depth scene, 4 phase slices, 5 vernier (click the bright bar with one
+    /// eye closed; e switches eyes); arrows and -/= move the eye position;
     /// [ ] offset, p/P pitch, l/L slant; s swaps the eyes; r resets; Escape quits.
     Pattern {
         /// Eye position in cm from the screen centre: right,up,distance.
