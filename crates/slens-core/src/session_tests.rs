@@ -304,3 +304,21 @@ fn unplug_mid_command() {
         })
     ));
 }
+
+#[test]
+fn calibration_payload_may_contain_the_terminator() {
+    let b = board(vec![
+        ("SR+INFO", info(1, 0)),
+        ("SR+INFO", info(1, 0)),
+        ("SR+CALET", Chunks(vec!["\r\nab\r\nOK\r\n", "cd\r\nOK\r\n"])),
+        ("SR+INFO", info(1, 0)),
+        ("SR+CALCAM", error("NOT AUTHENTICATED")),
+    ]);
+    let mut s = connect(&b).unwrap();
+    let got = s.read_calibration(Calibration::Tracker).unwrap();
+    assert_eq!(got, b"ab\r\nOK\r\ncd");
+    assert!(matches!(
+        s.read_calibration(Calibration::Camera),
+        Err(Error::NotAuthenticated)
+    ));
+}

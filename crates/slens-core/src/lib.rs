@@ -11,5 +11,6 @@ mod error;
 mod session;
 mod transport;
 
+pub use command::Calibration;
 pub use error::{Error, Result};
 pub use session::{Info, Session};

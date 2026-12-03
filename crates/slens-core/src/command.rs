@@ -16,6 +16,19 @@ pub(crate) enum Command {
     SetHostResponse([u8; 32]),
     GetLens,
     SetLens(bool),
+    /// Read-only; the vendor software sends these once at startup.
+    ReadCalibration(Calibration),
+}
+
+/// Factory data stored on the board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Calibration {
+    /// Tracking camera intrinsics and extrinsics.
+    Camera,
+    /// Tracking camera position relative to the display.
+    Tracker,
+    /// Lens optics.
+    Optics,
 }
 
 impl Command {
@@ -30,6 +43,9 @@ impl Command {
             Self::SetHostResponse(_) => "SR+AUTH=",
             Self::GetLens => "SR+LENS",
             Self::SetLens(_) => "SR+LENS=",
+            Self::ReadCalibration(Calibration::Camera) => "SR+CALCAM",
+            Self::ReadCalibration(Calibration::Tracker) => "SR+CALET",
+            Self::ReadCalibration(Calibration::Optics) => "SR+CAL3D",
         }
     }
 
@@ -79,6 +95,9 @@ mod tests {
             Command::GetLens,
             Command::SetLens(true),
             Command::SetLens(false),
+            Command::ReadCalibration(Calibration::Camera),
+            Command::ReadCalibration(Calibration::Tracker),
+            Command::ReadCalibration(Calibration::Optics),
         ];
         for b in 0..=255 {
             all.push(Command::SetHostNonce([b; 64]));

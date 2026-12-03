@@ -1,12 +1,16 @@
 //! The `SR+` command session: enter command mode, log in, switch the lens.
 
-use crate::command::{Command, decode_hex};
+use crate::command::{Calibration, Command, decode_hex};
 use crate::transport::{Connector, Transport, UsbConnector};
 use crate::{Error, Result, auth, device};
 use std::io::ErrorKind;
 use std::time::{Duration, Instant};
 
 const REPLY_TIMEOUT: Duration = Duration::from_secs(3);
+/// The optics block is large for this link.
+const CALIBRATION_TIMEOUT: Duration = Duration::from_secs(120);
+/// Silence that marks the end of a binary reply, whose payload may itself contain `OK`.
+const QUIET: Duration = Duration::from_millis(700);
 const POLL: Duration = Duration::from_millis(50);
 /// Polls to wait for the board to drop off USB after `S` (3 s). A faster reset than we can
 /// observe is possible, so running out is not an error in itself.
@@ -80,6 +84,7 @@ pub struct Session {
     port: Box<dyn Transport>,
     respond: Responder,
     timeout: Duration,
+    quiet: Duration,
     /// Set after a timeout or disconnect: a late reply could be taken for the next one's.
     broken: bool,
 }
@@ -100,6 +105,7 @@ impl Session {
             port: conn.open()?,
             respond,
             timeout,
+            quiet: QUIET.min(timeout / 2),
             broken: false,
         };
         // Until `SR+INFO` has answered properly we may be talking to the idle console, so
@@ -150,15 +156,79 @@ impl Session {
 
     /// Switch the lens, logging in first if needed, and confirm that it switched.
     pub fn set_lens(&mut self, on: bool) -> Result<()> {
-        let info = self.info()?;
-        if !info.authenticated {
-            self.login(&info)?;
-        }
+        self.ensure_login()?;
         self.command(Command::SetLens(on))?;
         if self.lens()? == on {
             Ok(())
         } else {
             Err(Error::LensUnchanged)
+        }
+    }
+
+    fn ensure_login(&mut self) -> Result<()> {
+        let info = self.info()?;
+        if info.authenticated {
+            Ok(())
+        } else {
+            self.login(&info)
+        }
+    }
+
+    /// Read one factory calibration block, logging in first if needed.
+    pub fn read_calibration(&mut self, which: Calibration) -> Result<Vec<u8>> {
+        self.ensure_login()?;
+        let command = Command::ReadCalibration(which);
+        let reply = self
+            .send(command)
+            .and_then(|()| self.receive_binary(command));
+        self.broken = reply.is_err();
+        reply
+    }
+
+    /// `\r\n<payload>\r\nOK\r\n`, payload length unknown.
+    fn receive_binary(&mut self, command: Command) -> Result<Vec<u8>> {
+        let start = Instant::now();
+        let mut last = start;
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            match self.port.read(&mut buf) {
+                Ok(n) if n > 0 => {
+                    raw.extend_from_slice(&buf[..n]);
+                    last = Instant::now();
+                }
+                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
+                other => {
+                    return Err(Error::Disconnected {
+                        during: command.name(),
+                        source: other.err().unwrap_or(ErrorKind::UnexpectedEof.into()),
+                    });
+                }
+            }
+            if last.elapsed() >= self.quiet {
+                if let Some(payload) = raw
+                    .strip_prefix(b"\r\n")
+                    .and_then(|r| r.strip_suffix(b"\r\nOK\r\n"))
+                {
+                    return Ok(payload.to_vec());
+                }
+                if raw.starts_with(b"\r\nERROR")
+                    && let Some(Err(e)) = parse_reply(command, &raw)
+                {
+                    return Err(e);
+                }
+                if !raw.is_empty() && last.elapsed() >= self.timeout {
+                    return Err(malformed(command, "incomplete calibration block"));
+                }
+            }
+            if start.elapsed() >= CALIBRATION_TIMEOUT
+                || (raw.is_empty() && start.elapsed() >= self.timeout)
+            {
+                return Err(Error::Timeout {
+                    command: command.name(),
+                    after: start.elapsed(),
+                });
+            }
         }
     }
 

@@ -1,0 +1,68 @@
+# Hardware notes: PSV27-2 on macOS
+
+Measured on one Acer PSV27-2 connected to an Apple M2 Ultra, 2026-12-03.
+Each item says how it was established.
+
+## Lens board
+
+- USB `354b:0116`, hardware 16, firmware 3.16.49.
+- Unplugging USB loses the login (`Authenticated: 0`) and the session. `slens`
+  restarts both unaided; tested with a USB replug. A monitor power-cycle has not
+  been tested separately.
+
+## Tracking camera
+
+- USB `04f2:b7f4`, a UVC camera. Formats reported by AVFoundation:
+
+  | Size | Pixel format | Rate |
+  |---|---|---|
+  | 640x480 | yuvs | 30 |
+  | 640x480 | 420v | 60 |
+  | 1280x480 | 420v | 60 |
+  | 1280x480 | yuvs | 15 |
+
+- **1280x480 is a side-by-side stereo pair**, two 640x480 views (seen in a
+  captured frame). The image is monochrome: chroma is exactly 128 with zero
+  deviation.
+- Rate: about 1.2 s of irregular start-up, then steady 16-17 ms intervals (60 fps)
+  in a room lit at night.
+- AVFoundation reports locked and continuous-auto exposure as supported.
+- Not established: whether the sensor is infrared, and whether an illuminator
+  exists or needs switching on. Test in a dark room.
+
+## Calibration reads
+
+`SR+CALCAM`, `SR+CALET` and `SR+CAL3D` are reads: the vendor software sends each once,
+without arguments, at start-up in two USB captures of this unit. They need a login.
+Replies are `\r\n<payload>\r\nOK\r\n`.
+
+| Command | Payload | Contents |
+|---|---|---|
+| `SR+CALCAM` | 256 bytes | header 248, version 1, then doubles; parses as stereo intrinsics, distortion, rotation, translation |
+| `SR+CALET` | 256 bytes | header 56, version 1; camera-to-display translation (cm) and rotation (degrees) |
+| `SR+CAL3D` | 131072 bytes | length word, then a 7z archive of about 96 kB; contents not opened |
+
+Sizes and headers are the same as those macdissey-3d documents for the Samsung G90XF.
+
+Plausibility: focal length about 478 px, stereo baseline 12.0 cm. Triangulating a
+seated viewer's eyes by hand from one frame gives about 82 cm. The left half of the
+frame is view 1 of the calibration and the right half view 2.
+
+## Display
+
+- macOS offers modes with a 3840x2160 pixel backing, flagged native, at 24, 30, 60,
+  120, 144 and 160 Hz, both as 1920x1080 points at 2x and as 3840x2160 at 1x.
+- The mode in use during the probe was 2560x1440 at 2x (5120x2880, scaled): unusable
+  for weaving.
+- Recipe: list modes with `CGDisplayCopyAllDisplayModes` and
+  `kCGDisplayShowDuplicateLowResolutionModes`, and choose one whose `pixelWidth` x
+  `pixelHeight` is 3840x2160 with the native flag (`0x02000000`).
+- Extended dynamic range is 1.0 (HDR off).
+- EDID vendor `0x0472` (ACR), model `0x0003`.
+
+## Still open
+
+- Pixel proof: a one-pixel pattern photographed at the panel in a native mode.
+- Link colour format (RGB 4:4:4 full range).
+- Whether the panel needs a separate 3D command besides the lens. It shows as doubling
+  once a woven pattern is on screen (M2).
