@@ -3,6 +3,7 @@
 use crate::renderer::{FORMAT, Frame, Renderer};
 use crate::weave::{Eye, PANEL};
 use slens_core::calibration::Optics;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime};
@@ -12,6 +13,23 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
+/// `println!` panics when the output is closed, and a panic inside a macOS event handler
+/// aborts the process with the lens still on.
+macro_rules! say {
+    ($($arg:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+
+struct StopOnDrop(Arc<AtomicBool>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Relaxed);
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("no SpatialLabs display found")]
@@ -20,8 +38,13 @@ pub enum Error {
     NoNativeMode,
     #[error("the output is {0}x{1} pixels instead of 3840x2160, so nothing was woven")]
     NotNative(u32, u32),
-    #[error("HDR is on for this display; turn it off in System Settings > Displays")]
+    #[error(
+        "HDR is on for this display, or its state is unknown; turn HDR off in System \
+         Settings > Displays"
+    )]
     Hdr,
+    #[error("the display was disconnected or left its native mode")]
+    DisplayChanged,
     #[error("cannot open the output window: {0}")]
     Window(String),
     #[error("graphics: {0}")]
@@ -44,6 +67,9 @@ pub struct PatternOptions {
     pub live: Option<mpsc::Receiver<EyeSample>>,
     /// Close when this becomes true.
     pub stop: Arc<AtomicBool>,
+    /// Runs on every way out, including Quit from the menu, where nothing after
+    /// [`show_pattern`] does.
+    pub on_exit: Box<dyn FnMut()>,
 }
 
 /// Show woven test patterns until Escape, and report frame pacing.
@@ -77,13 +103,16 @@ pub fn show_pattern(optics: Optics, options: PatternOptions) -> Result<(), Error
         side: -1.0,
         cursor: (0.0, 0.0),
         stop: options.stop,
+        on_exit: options.on_exit,
+        recent: VecDeque::new(),
+        moved_at: None,
+        checked: Instant::now(),
         running: None,
         result: Ok(()),
     };
     events
         .run_app(&mut app)
         .map_err(|e| Error::Window(e.to_string()))?;
-    app.finish();
     app.result
 }
 
@@ -110,6 +139,13 @@ struct App {
     side: f64,
     cursor: (f64, f64),
     stop: Arc<AtomicBool>,
+    on_exit: Box<dyn FnMut()>,
+    /// Sideways positions of the last 100 ms or so.
+    recent: VecDeque<(SystemTime, f64)>,
+    /// When the head last moved sideways, give or take 50 ms.
+    moved_at: Option<SystemTime>,
+    /// When the display was last checked.
+    checked: Instant,
     running: Option<Running>,
     result: Result<(), Error>,
 }
@@ -131,7 +167,7 @@ impl App {
                     .with_inner_size(monitor.size()),
             )
             .map_err(|e| Error::Window(e.to_string()))?;
-        if crate::macos::hdr_is_on(self.display) == Some(true) {
+        if crate::macos::hdr_is_on(self.display) != Some(false) {
             return Err(Error::Hdr);
         }
         window.set_simple_fullscreen(true);
@@ -152,9 +188,10 @@ impl App {
         let captured = self.captured.clone();
         let (send, errors) = mpsc::channel();
         let thread = std::thread::spawn(move || {
+            // Also when this thread panics, so that the window closes.
+            let _stop = StopOnDrop(stop.clone());
             if let Err(e) = present(&instance, &surface, &optics, &frame, &captured, &stop, rate) {
                 let _ = send.send(e);
-                stop.store(true, Relaxed);
             }
         });
         self.running = Some(Running {
@@ -172,14 +209,50 @@ impl App {
 
     fn finish(&mut self) {
         self.stop.store(true, Relaxed);
-        if let Some(running) = self.running.take() {
-            let panicked = running.thread.join().is_err();
-            if let Ok(e) = running.errors.try_recv() {
-                self.result = Err(e);
-            } else if panicked {
-                self.result = Err(Error::Graphics("the render thread panicked".into()));
-            }
+        let Some(running) = self.running.take() else {
+            return;
+        };
+        // Waiting for a frame has no time limit of its own, for example when the display is
+        // gone, so do not insist.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !running.thread.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
         }
+        running.window.set_visible(false);
+        let failure = if let Ok(e) = running.errors.try_recv() {
+            Some(e)
+        } else if !running.thread.is_finished() {
+            Some(Error::Graphics("the render thread is stuck".into()))
+        } else if running.thread.join().is_err() {
+            Some(Error::Graphics("the render thread panicked".into()))
+        } else {
+            None
+        };
+        if let (Ok(()), Some(e)) = (&self.result, failure) {
+            self.result = Err(e);
+        }
+    }
+
+    /// Weaving is only right while the display stays as it was when we started.
+    #[cfg(target_os = "macos")]
+    fn check_display(&self) -> Result<(), Error> {
+        use winit::platform::macos::MonitorHandleExtMacOS;
+        let window = self.running.as_ref().map(|r| &r.window);
+        let here = window
+            .and_then(|w| w.current_monitor())
+            .is_some_and(|m| m.native_id() == self.display);
+        if !here || !crate::macos::in_native_mode(self.display) {
+            return Err(Error::DisplayChanged);
+        }
+        if crate::macos::hdr_is_on(self.display) != Some(false) {
+            return Err(Error::Hdr);
+        }
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn check_display(&self) -> Result<(), Error> {
+        Err(Error::Unsupported)
     }
 
     fn eye_for(&self, pattern: u32) -> Eye {
@@ -193,6 +266,14 @@ impl App {
     /// A click on the vernier's bright bar: print the sample and go to the next strip.
     fn click(&mut self) {
         let mut f = self.frame.lock().unwrap();
+        if f.pattern == 0
+            && let Some(since) = self.moved_at.and_then(|t| t.elapsed().ok())
+        {
+            say!(
+                "RECOVERED {} ms after the head stopped (includes your reaction time)",
+                since.as_millis()
+            );
+        }
         if f.pattern != VERNIER {
             return;
         }
@@ -204,7 +285,7 @@ impl App {
         if dx.abs() > 360.0 || dy.abs() > 60.0 {
             return;
         }
-        println!(
+        say!(
             "SAMPLE side {} cell {} eye {:.3} {:.3} {:.3} pixel {:.0} {:.0} ramp {:+.4} offset {:+.3} pitch {:.5} slant {:.5}",
             if self.side < 0.0 { "L" } else { "R" },
             f.cell,
@@ -221,7 +302,7 @@ impl App {
         f.cell = (f.cell + 1) % 15;
         if f.cell == 0 {
             self.side = -self.side;
-            println!(
+            say!(
                 "now the {} eye",
                 if self.side < 0.0 { "left" } else { "right" }
             );
@@ -267,7 +348,7 @@ impl App {
         if let Some(r) = &self.running {
             r.window.set_cursor_visible(f.pattern == VERNIER);
         }
-        println!(
+        say!(
             "eye {:.2} {:.2} {:.2} cm  nudge {:+.2} {:+.2} {:+.2}  offset {:+.2}  pitch {:.4}  slant {:.4}  swap {}  pattern {}",
             f.eye.x,
             f.eye.y,
@@ -313,6 +394,38 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let handled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.event(event)));
+        if handled.is_err() {
+            self.result = Err(Error::Window("input handling panicked".into()));
+            self.stop.store(true, Relaxed);
+        }
+    }
+
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        (self.on_exit)();
+        self.finish();
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        if self.running.is_some() && self.checked.elapsed() > Duration::from_secs(1) {
+            self.checked = Instant::now();
+            if let Err(e) = self.check_display() {
+                self.result = Err(e);
+                self.stop.store(true, Relaxed);
+            }
+        }
+        if self.stop.load(Relaxed) {
+            events.exit();
+        }
+        self.follow_eyes();
+        events.set_control_flow(ControlFlow::WaitUntil(
+            Instant::now() + Duration::from_millis(4),
+        ));
+    }
+}
+
+impl App {
+    fn event(&mut self, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => self.stop.store(true, Relaxed),
             WindowEvent::Resized(size) if (size.width, size.height) != PANEL => {
@@ -338,13 +451,7 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
-        if self.stop.load(Relaxed) {
-            if let Some(r) = &self.running {
-                r.window.set_visible(false);
-            }
-            events.exit();
-        }
+    fn follow_eyes(&mut self) {
         let mut fresh = None;
         while let Some(s) = self.live.as_ref().and_then(|l| l.try_recv().ok()) {
             let towards = |a: f64, b: f64| a + 0.06 * (b - a);
@@ -354,6 +461,18 @@ impl ApplicationHandler for App {
                 z: towards(self.steady.z, s.eye.z),
             };
             fresh = Some(s);
+            if let Some(t) = s.captured {
+                self.recent.push_back((t, s.eye.x));
+                if self.recent.len() > 6 {
+                    self.recent.pop_front();
+                }
+                let (t0, x0) = self.recent[0];
+                let dt = t.duration_since(t0).unwrap_or_default();
+                // 3 cm/s is clearly moving and clearly above the tracking noise.
+                if (s.eye.x - x0).abs() > 3.0 * dt.as_secs_f64() && !dt.is_zero() {
+                    self.moved_at = Some(t0 + dt / 2);
+                }
+            }
         }
         if let Some(s) = fresh {
             self.base = s.eye;
@@ -361,9 +480,6 @@ impl ApplicationHandler for App {
             let mut f = self.frame.lock().unwrap();
             f.eye = aim(self.eye_for(f.pattern), self.nudge, self.side, f.pattern);
         }
-        events.set_control_flow(ControlFlow::WaitUntil(
-            Instant::now() + Duration::from_millis(4),
-        ));
     }
 }
 
@@ -405,19 +521,29 @@ fn present(
     let mut ages = Vec::new();
     let mut counted = 0u32;
     let mut last = begin;
+    let mut lost = 0;
     while !stop.load(Relaxed) {
         let texture = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                lost += 1;
+                if lost > 100 {
+                    return Err(Error::Graphics("the output surface keeps failing".into()));
+                }
+                std::thread::sleep(Duration::from_millis(10));
                 configure();
                 continue;
+            }
+            wgpu::CurrentSurfaceTexture::Validation => {
+                return Err(Error::Graphics("the output surface is invalid".into()));
             }
             _ => {
                 std::thread::sleep(Duration::from_millis(5));
                 continue;
             }
         };
+        lost = 0;
         let view = texture.texture.create_view(&Default::default());
         let now = *frame.lock().unwrap();
         queue.submit([renderer.draw(&device, &queue, &view, &now)]);
@@ -432,7 +558,7 @@ fn present(
     }
     ages.sort();
     if let (Some(median), Some(p95)) = (ages.get(ages.len() / 2), ages.get(ages.len() * 95 / 100)) {
-        println!(
+        say!(
             "camera to drawing: median {} ms, 95% within {} ms (the display adds more)",
             median.as_millis(),
             p95.as_millis()
@@ -440,7 +566,7 @@ fn present(
     }
     let seconds = (last - begin).as_secs_f64();
     if seconds > 1.0 {
-        println!(
+        say!(
             "{counted} frames in {seconds:.1} s; the display refreshed about {:.0} times",
             seconds * refresh_rate
         );

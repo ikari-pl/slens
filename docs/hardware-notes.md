@@ -115,6 +115,10 @@ at about 63 cm, eye position from the tracking camera (Apple Vision, factory cal
   0.093. The pattern over the screen repeats only partly between runs (correlation 0.3 to
   0.6); the part that does not repeat is 0.02 to 0.03 per click, so most of the spread is
   clicking. The 0.02 target is still not shown to be met, nor shown to be missed by much.
+- What the viewer saw in that run, with no adjustment: each eye one solid colour on the
+  red/blue pattern, also while leaning between 67 and 50 cm; on the depth scene the ring in
+  front of the screen and the disc behind it. So the panel needs no 3D command besides the
+  lens.
 - Both runs together put the eyes about 1 cm farther away than measured (0.95 +- 0.20).
   The viewer also preferred +1 cm when adjusting by hand. Not corrected yet: it could be
   the temporary tracker. Check again with the M3 tracker.
@@ -128,6 +132,3 @@ at about 63 cm, eye position from the tracking camera (Apple Vision, factory cal
 - Whether the link is full range (black and white levels). The phone's processing
   clips them, so the photos cannot tell.
 - Frame pacing and modes above 60 Hz.
-- Whether the panel needs a separate 3D command besides the lens. One eye sees a nearly
-  solid colour on the red/blue pattern, which speaks against it; the depth scene has not
-  been confirmed yet.

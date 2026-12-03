@@ -4,6 +4,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use slens_core::{Session, calibration::Optics, device};
 use slens_render::{Eye, EyeSample, PatternOptions};
+use std::io::BufRead;
 use std::path::PathBuf;
 use std::sync::{Arc, atomic::AtomicBool, atomic::Ordering::Relaxed};
 use std::time::{Duration, SystemTime};
@@ -134,14 +135,14 @@ fn parse_sample(line: &str) -> Option<EyeSample> {
 }
 
 /// Switches the lens off again however the pattern ends, short of a hard kill.
-struct LensOn(Session);
+struct LensOn(Option<Session>);
 
 impl Drop for LensOn {
     fn drop(&mut self) {
-        // The board may have been replugged meanwhile, so fall back to a new session.
-        if self.0.set_lens(false).is_err()
-            && let Err(e) = Session::open().and_then(|mut s| s.set_lens(false))
-        {
+        // After a failure or a replug the old session is useless, and it holds the port, so it
+        // has to go before a new one can open.
+        let off = self.0.take().is_some_and(|mut s| s.set_lens(false).is_ok());
+        if !off && let Err(e) = Session::open().and_then(|mut s| s.set_lens(false)) {
             eprintln!("could not switch the lens off ({e}); run `slens off`");
         }
     }
@@ -155,13 +156,14 @@ fn pattern(eye: Eye, eye_stdin: bool, calibration: Option<PathBuf>, nominal: boo
     let live = eye_stdin.then(|| {
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            for line in std::io::stdin().lines().map_while(Result::ok) {
-                if let Some(sample) = parse_sample(&line)
+            for line in std::io::stdin().lock().split(b'\n').map_while(Result::ok) {
+                if let Some(sample) = parse_sample(&String::from_utf8_lossy(&line))
                     && send.send(sample).is_err()
                 {
-                    break;
+                    return;
                 }
             }
+            eprintln!("no more eye positions; staying at the last one");
         });
         receive
     });
@@ -175,9 +177,20 @@ fn pattern(eye: Eye, eye_stdin: bool, calibration: Option<PathBuf>, nominal: boo
     if !optics.calibrated {
         println!("uncalibrated: expect a poor image");
     }
-    let mut lens = LensOn(session);
-    lens.0.set_lens(true)?;
-    slens_render::show_pattern(optics, PatternOptions { eye, live, stop })?;
+    let mut lens = LensOn(Some(session));
+    if let Some(s) = &mut lens.0 {
+        s.set_lens(true)?;
+    }
+    let mut lens = Some(lens);
+    slens_render::show_pattern(
+        optics,
+        PatternOptions {
+            eye,
+            live,
+            stop,
+            on_exit: Box::new(move || drop(lens.take())),
+        },
+    )?;
     Ok(())
 }
 

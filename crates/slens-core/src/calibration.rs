@@ -107,6 +107,10 @@ impl Optics {
             password.as_str().into(),
         )
         .map_err(archive_error)?;
+        // Both maps and the settings are far smaller; do not unpack anything absurd.
+        if reader.archive().files.iter().any(|f| f.size() > 16 << 20) {
+            return Err(bad("optics archive has an oversized file"));
+        }
         let mut file = |name: &str| {
             reader
                 .read_file(&format!("temp/{name}"))
@@ -193,6 +197,10 @@ fn decode_map(png: &[u8]) -> Result<Map> {
     let mut reader = png::Decoder::new(std::io::Cursor::new(png))
         .read_info()
         .map_err(error)?;
+    let info = reader.info();
+    if info.width > 3840 || info.height > 2160 {
+        return Err(bad("correction map is larger than the screen"));
+    }
     let mut pixels = vec![0; reader.output_buffer_size().ok_or(bad("huge map"))?];
     let info = reader.next_frame(&mut pixels).map_err(error)?;
     if (info.color_type, info.bit_depth) != (png::ColorType::Grayscale, png::BitDepth::Eight) {

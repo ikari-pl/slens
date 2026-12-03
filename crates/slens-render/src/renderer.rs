@@ -244,6 +244,7 @@ mod tests {
     fn shader_phase_matches_cpu() {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+            assert!(std::env::var_os("CI").is_none(), "CI needs a GPU adapter");
             eprintln!("no GPU adapter, skipped");
             return;
         };
@@ -327,6 +328,98 @@ mod tests {
                         "pixel {x},{y} channel {c}: {gpu} vs {cpu}"
                     );
                 }
+            }
+        }
+    }
+
+    /// What each eye sees through the lens on the white/black pattern: the left eye white,
+    /// the right eye black, and the other way round when swapped. A viewer at `e` sees the
+    /// subpixels whose phase from there is `BETWEEN_EYES`, -0.25.
+    #[test]
+    fn each_eye_gets_its_own_view() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+            assert!(std::env::var_os("CI").is_none(), "CI needs a GPU adapter");
+            eprintln!("no GPU adapter, skipped");
+            return;
+        };
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let optics = Optics::nominal();
+        let eye = Eye {
+            x: 2.0,
+            y: 3.0,
+            z: 64.0,
+        };
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let renderer = Renderer::new(&device, &queue, format, &optics, "fs");
+        let size = wgpu::Extent3d {
+            width: PANEL.0,
+            height: PANEL.1,
+            depth_or_array_layers: 1,
+        };
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        let row = PANEL.0 * 4;
+        for swap in [false, true] {
+            let mut frame = Frame::new(&optics, eye);
+            frame.pattern = 1;
+            frame.swap = swap;
+            let drawn = renderer.draw(&device, &queue, &view, &frame);
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: u64::from(row) * u64::from(PANEL.1),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut encoder = device.create_command_encoder(&Default::default());
+            encoder.copy_texture_to_buffer(
+                target.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(row),
+                        rows_per_image: None,
+                    },
+                },
+                size,
+            );
+            queue.submit([drawn, encoder.finish()]);
+            buffer
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let data = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+            for (side, white) in [(-3.25, !swap), (3.25, swap)] {
+                let at = Eye {
+                    x: eye.x + side,
+                    ..eye
+                };
+                let mut seen = 0;
+                for y in (0..PANEL.1).step_by(97) {
+                    for x in (0..PANEL.0).step_by(3) {
+                        for c in 0..3 {
+                            let p = phase(&optics, at, x, y, c) + 0.25;
+                            if (p - p.round()).abs() < 0.04 {
+                                let v = data[(y * row + x * 4 + c) as usize];
+                                assert_eq!(v > 127, white, "{side} {x},{y},{c}: {v}");
+                                assert!(!(30..=225).contains(&v), "{side} {x},{y},{c}: {v}");
+                                seen += 1;
+                            }
+                        }
+                    }
+                }
+                assert!(seen > 1000);
             }
         }
     }

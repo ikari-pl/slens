@@ -76,6 +76,10 @@ impl Drop for NativeMode {
     }
 }
 
+pub(crate) fn in_native_mode(display: CGDirectDisplayID) -> bool {
+    CGDisplayCopyDisplayMode(display).is_some_and(|m| is_native(&m))
+}
+
 fn is_native(mode: &CGDisplayMode) -> bool {
     (
         CGDisplayMode::pixel_width(Some(mode)),
