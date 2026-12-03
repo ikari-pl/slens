@@ -127,6 +127,19 @@ at about 63 cm, eye position from the tracking camera (Apple Vision, factory cal
 - Delay from camera timestamp to drawing: median 62 ms, 95% within 75 ms. Smoothing and
   the display come on top.
 
+## Frame pacing and exits
+
+- Ten minutes of a still pattern at 60 Hz, fixed eye position: 36806 frames in 613.4 s for
+  about 36805 refreshes. The refresh count is estimated from the mode's nominal rate.
+- Seven shorter runs with live tracking, 452 s together: 4 frames short, nearly all in one
+  run. The very first run (184 s, fixed eye) was 67 short; the cause was not found and it
+  has not come back. Check again with video in M4.
+- The lens was off afterwards when ending with Escape, Cmd+Q and SIGTERM, and the display
+  mode was back after the runs where it was checked (first run and SIGTERM). Ending by a
+  stuck or crashed render thread, unplugging, or logging out was not tried on the panel.
+- Recovery after sideways movement: not measured. The stopwatch on pattern 1 has a floor of
+  about 100 ms, and most clicks landed on it.
+
 ## Still open
 
 - Whether the link is full range (black and white levels). The phone's processing
