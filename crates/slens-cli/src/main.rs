@@ -1,5 +1,7 @@
 //! `slens` — control the Acer SpatialLabs View 27 (PSV27-2) lenticular lens.
 
+mod track;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use slens_core::{Session, calibration::Optics, device};
@@ -31,6 +33,10 @@ enum Cmd {
     On,
     /// Disable the lens (2D).
     Off,
+    /// Follow the viewer's eyes with the tracking camera.
+    ///
+    /// Frames stay in memory unless you record them. Ctrl-C stops.
+    Track(track::Options),
     /// Show woven test patterns for a fixed eye position, full screen.
     ///
     /// The lens is on while this runs and the display may change mode. Keys: 1 red/blue,
@@ -94,6 +100,7 @@ fn main() -> Result<()> {
         Cmd::Status => println!("lens: {}", on_off(Session::open()?.info()?.lens_enabled)),
         Cmd::On => set(true)?,
         Cmd::Off => set(false)?,
+        Cmd::Track(options) => track::run(&options)?,
         Cmd::Pattern {
             eye,
             eye_stdin,

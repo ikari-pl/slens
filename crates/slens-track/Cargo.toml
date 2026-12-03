@@ -1,0 +1,20 @@
+[package]
+name = "slens-track"
+description = "Finds the viewer's eyes with the tracking camera of a LeiaSR display"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+slens-core = { path = "../slens-core" }
+thiserror = "2"
+tract-onnx = "0.23"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-av-foundation = { version = "0.3", features = ["block2", "dispatch2", "objc2-core-media"] }
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-foundation = "0.3"

@@ -133,6 +133,73 @@ impl Optics {
     }
 }
 
+/// The tracking camera's two views and how they sit to each other and to the screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraGeometry {
+    /// `fx fy cx cy` in pixels: the left half of the frame, then the right half.
+    pub intrinsics: [[f64; 4]; 2],
+    /// OpenCV order: `k1 k2 p1 p2 k3 k4 k5 k6`.
+    pub distortion: [[f64; 8]; 2],
+    /// View 1 to view 2: `x2 = R(rotation) x1 + translation`; a rotation vector and mm.
+    pub rotation: [f64; 3],
+    pub translation_mm: [f64; 3],
+    /// Camera to screen.
+    pub to_screen_cm: [f64; 3],
+    pub to_screen_degrees: [f64; 3],
+}
+
+impl CameraGeometry {
+    pub fn from_board(session: &mut Session) -> Result<Self> {
+        Self::from_blocks(
+            &session.read_calibration(Calibration::Camera)?,
+            &session.read_calibration(Calibration::Tracker)?,
+        )
+    }
+
+    /// From the replies to `SR+CALCAM` and `SR+CALET`.
+    pub fn from_blocks(camera: &[u8], tracker: &[u8]) -> Result<Self> {
+        let c = doubles::<30>(camera, 248)?;
+        let t = doubles::<6>(tracker, 56)?;
+        let part = |from: usize| std::array::from_fn(|i| c[from + i]);
+        let g = Self {
+            intrinsics: [part(0), part(4)],
+            distortion: [
+                std::array::from_fn(|i| c[8 + i]),
+                std::array::from_fn(|i| c[16 + i]),
+            ],
+            rotation: std::array::from_fn(|i| c[24 + i]),
+            translation_mm: std::array::from_fn(|i| c[27 + i]),
+            to_screen_cm: std::array::from_fn(|i| t[i]),
+            to_screen_degrees: std::array::from_fn(|i| t[3 + i]),
+        };
+        if g.intrinsics.iter().any(|k| k[0] <= 0.0 || k[1] <= 0.0) || g.translation_mm[0] == 0.0 {
+            return Err(bad("camera numbers out of range"));
+        }
+        Ok(g)
+    }
+}
+
+/// A block is its used size, the version 1, then doubles; all little-endian.
+fn doubles<const N: usize>(block: &[u8], size: u32) -> Result<[f64; N]> {
+    let mut header = size.to_le_bytes().to_vec();
+    header.extend(1u32.to_le_bytes());
+    let body = block
+        .strip_prefix(&header[..])
+        .ok_or(bad("unsupported camera block"))?;
+    let mut out = [0.0; N];
+    for (i, o) in out.iter_mut().enumerate() {
+        let bytes = body
+            .get(i * 8..i * 8 + 8)
+            .and_then(|b| b.try_into().ok())
+            .ok_or(bad("truncated camera block"))?;
+        *o = f64::from_le_bytes(bytes);
+        if !o.is_finite() {
+            return Err(bad("camera number is not finite"));
+        }
+    }
+    Ok(out)
+}
+
 fn bad(problem: impl Into<String>) -> Error {
     Error::Calibration(problem.into())
 }
@@ -253,6 +320,24 @@ mod tests {
         assert!(parse_lens(&INI.replace("pitch = 5.5", "")).is_err());
         assert!(parse_lens(&format!("{INI}[3DStack]\nphc = 1\n")).is_err());
         assert!(Optics::from_block(&[255; 8], &[b'a'; 32]).is_err());
+    }
+
+    #[test]
+    fn camera_blocks_are_checked() {
+        let block = |size: u32, n: usize| {
+            let mut b = size.to_le_bytes().to_vec();
+            b.extend(1u32.to_le_bytes());
+            b.extend((1..=n).flat_map(|i| (i as f64).to_le_bytes()));
+            b.resize(256, 0xff);
+            b
+        };
+        let g = CameraGeometry::from_blocks(&block(248, 30), &block(56, 6)).unwrap();
+        assert_eq!(g.intrinsics[1], [5.0, 6.0, 7.0, 8.0]);
+        assert_eq!(g.distortion[1][7], 24.0);
+        assert_eq!(g.translation_mm, [28.0, 29.0, 30.0]);
+        assert_eq!(g.to_screen_degrees, [4.0, 5.0, 6.0]);
+        assert!(CameraGeometry::from_blocks(&block(56, 30), &block(56, 6)).is_err());
+        assert!(CameraGeometry::from_blocks(&block(248, 30)[..100], &block(56, 6)).is_err());
     }
 
     /// Uses a real unit's blocks from the git-ignored `local/probes/cal`.
