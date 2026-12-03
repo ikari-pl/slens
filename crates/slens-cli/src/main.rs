@@ -4,7 +4,8 @@ mod track;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use slens_core::{Session, calibration::Optics, device};
+use slens_core::calibration::{CameraGeometry, Optics};
+use slens_core::{Session, device};
 use slens_render::{Eye, EyeSample, PatternOptions};
 use std::io::BufRead;
 use std::path::PathBuf;
@@ -42,11 +43,14 @@ enum Cmd {
     /// The lens is on while this runs and the display may change mode. Keys: 1 red/blue,
     /// 2 white/black, 3 depth scene, 4 phase slices, 5 vernier (click the bright bar with one
     /// eye closed; e switches eyes); arrows and -/= move the eye position;
-    /// [ ] offset, p/P pitch, l/L slant; s swaps the eyes; r resets; Escape quits.
+    /// [ ] offset, d/D display delay, p/P pitch, l/L slant; s swaps the eyes; r resets; Escape quits.
     Pattern {
         /// Eye position in cm from the screen centre: right,up,distance.
         #[arg(long, default_value = "0,5,65", value_parser = parse_eye, allow_hyphen_values = true)]
         eye: Eye,
+        /// Follow the viewer with the tracking camera. Frames stay in memory.
+        #[arg(long, conflicts_with = "eye_stdin")]
+        track: bool,
         /// Read eye positions from standard input, one `x y z` line in cm each,
         /// optionally followed by the capture time in seconds since 1970.
         #[arg(long)]
@@ -103,10 +107,11 @@ fn main() -> Result<()> {
         Cmd::Track(options) => track::run(&options)?,
         Cmd::Pattern {
             eye,
+            track,
             eye_stdin,
             calibration,
             nominal,
-        } => pattern(eye, eye_stdin, calibration, nominal)?,
+        } => pattern(eye, track, eye_stdin, calibration, nominal)?,
     }
     Ok(())
 }
@@ -155,12 +160,18 @@ impl Drop for LensOn {
     }
 }
 
-fn pattern(eye: Eye, eye_stdin: bool, calibration: Option<PathBuf>, nominal: bool) -> Result<()> {
+fn pattern(
+    eye: Eye,
+    track: bool,
+    eye_stdin: bool,
+    calibration: Option<PathBuf>,
+    nominal: bool,
+) -> Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     ctrlc::set_handler(move || flag.store(true, Relaxed))?;
 
-    let live = eye_stdin.then(|| {
+    let mut live = eye_stdin.then(|| {
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for line in std::io::stdin().lock().split(b'\n').map_while(Result::ok) {
@@ -181,6 +192,9 @@ fn pattern(eye: Eye, eye_stdin: bool, calibration: Option<PathBuf>, nominal: boo
         None if nominal => Optics::nominal(),
         None => Optics::from_board(&mut session)?,
     };
+    if track {
+        live = Some(track::follow(CameraGeometry::from_board(&mut session)?)?);
+    }
     if !optics.calibrated {
         println!("uncalibrated: expect a poor image");
     }

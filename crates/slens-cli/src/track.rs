@@ -3,11 +3,13 @@
 use anyhow::{Result, anyhow};
 use slens_core::Session;
 use slens_core::calibration::CameraGeometry;
+use slens_render::{Eye, EyeSample};
 use slens_track::{Detector, Frame, clip, locate, open_camera};
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, mpsc::RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant, SystemTime};
 
 #[derive(clap::Args)]
@@ -25,6 +27,37 @@ pub struct Options {
     /// Print one line per frame with everything measured, for analysis.
     #[arg(long)]
     csv: bool,
+}
+
+/// Track in the background, sending believable positions until the receiver is gone.
+pub fn follow(geometry: CameraGeometry) -> Result<Receiver<EyeSample>> {
+    let mut detector = Detector::new()?;
+    let frames = open_camera()?;
+    let (send, receive) = channel();
+    std::thread::spawn(move || {
+        for frame in frames {
+            let p = match detector.find(&frame.luma) {
+                Ok(Some(faces)) => locate(&geometry, faces),
+                Ok(None) => continue,
+                Err(e) => {
+                    eprintln!("tracking stopped: {e}");
+                    return;
+                }
+            };
+            let [x, y, z] = p.eyes;
+            let believable =
+                (5.0..8.0).contains(&p.apart) && p.miss < 8.0 && (25.0..150.0).contains(&z);
+            let sample = EyeSample {
+                eye: Eye { x, y, z },
+                captured: Some(frame.captured),
+            };
+            if believable && send.send(sample).is_err() {
+                return;
+            }
+        }
+        eprintln!("the tracking camera stopped");
+    });
+    Ok(receive)
 }
 
 pub fn run(options: &Options) -> Result<()> {
@@ -119,7 +152,7 @@ impl Report {
         let faces = self.detector.find(&frame.luma)?;
         self.work.push(start.elapsed());
         self.frames += 1;
-        let [Some(a), Some(b)] = faces else {
+        let Some([a, b]) = faces else {
             return Ok(());
         };
         self.found += 1;

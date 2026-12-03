@@ -4,6 +4,7 @@
 
 #[cfg(target_os = "macos")]
 mod macos;
+mod motion;
 mod output;
 mod renderer;
 mod weave;

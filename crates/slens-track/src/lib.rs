@@ -9,6 +9,7 @@ mod detect;
 mod geometry;
 #[cfg(target_os = "macos")]
 mod macos;
+mod patch;
 
 pub use camera::{Frame, HEIGHT, WIDTH, open_camera};
 pub use detect::{Detector, Face};

@@ -1,5 +1,6 @@
 //! The full-screen output window and the test patterns shown in it.
 
+use crate::motion::Motion;
 use crate::renderer::{FORMAT, Frame, Renderer};
 use crate::weave::{Eye, PANEL};
 use slens_core::calibration::Optics;
@@ -99,7 +100,7 @@ pub fn show_pattern(optics: Optics, options: PatternOptions) -> Result<(), Error
         },
         base: options.eye,
         steady: options.eye,
-        captured: Arc::new(Mutex::new(None)),
+        motion: Arc::default(),
         side: -1.0,
         cursor: (0.0, 0.0),
         stop: options.stop,
@@ -131,7 +132,7 @@ struct App {
     live: Option<mpsc::Receiver<EyeSample>>,
     /// `base` averaged over about half a second, for the vernier.
     steady: Eye,
-    captured: Arc<Mutex<Option<SystemTime>>>,
+    motion: Arc<Mutex<Motion>>,
     /// Adjustment by keyboard, on top of `base`.
     nudge: Eye,
     base: Eye,
@@ -185,12 +186,12 @@ impl App {
             .map_err(|e| Error::Graphics(e.to_string()))?;
         let optics = self.optics.take().expect("opened once");
         let (frame, stop, rate) = (self.frame.clone(), self.stop.clone(), self.refresh_rate);
-        let captured = self.captured.clone();
+        let motion = self.motion.clone();
         let (send, errors) = mpsc::channel();
         let thread = std::thread::spawn(move || {
             // Also when this thread panics, so that the window closes.
             let _stop = StopOnDrop(stop.clone());
-            if let Err(e) = present(&instance, &surface, &optics, &frame, &captured, &stop, rate) {
+            if let Err(e) = present(&instance, &surface, &optics, &frame, &motion, &stop, rate) {
                 let _ = send.send(e);
             }
         });
@@ -327,6 +328,8 @@ impl App {
                 "P" => f.pitch += 0.0002,
                 "l" => f.slant -= 0.0002,
                 "L" => f.slant += 0.0002,
+                "d" => f.delay = f.delay.saturating_sub(Duration::from_millis(5)),
+                "D" => f.delay += Duration::from_millis(5),
                 "e" => self.side = -self.side,
                 "s" => f.swap = !f.swap,
                 "r" => {
@@ -344,12 +347,13 @@ impl App {
             },
             _ => return,
         }
+        f.nudge = self.nudge;
         f.eye = aim(self.eye_for(f.pattern), self.nudge, self.side, f.pattern);
         if let Some(r) = &self.running {
             r.window.set_cursor_visible(f.pattern == VERNIER);
         }
         say!(
-            "eye {:.2} {:.2} {:.2} cm  nudge {:+.2} {:+.2} {:+.2}  offset {:+.2}  pitch {:.4}  slant {:.4}  swap {}  pattern {}",
+            "eye {:.2} {:.2} {:.2} cm  nudge {:+.2} {:+.2} {:+.2}  offset {:+.2}  pitch {:.4}  slant {:.4}  swap {}  delay {} ms  pattern {}",
             f.eye.x,
             f.eye.y,
             f.eye.z,
@@ -360,6 +364,7 @@ impl App {
             f.pitch,
             f.slant,
             f.swap,
+            f.delay.as_millis(),
             f.pattern + 1
         );
     }
@@ -370,6 +375,14 @@ const VERNIER: u32 = 4;
 const HALF_IPD: f64 = 3.25;
 
 /// The point to weave for: between the eyes, or one eye for the vernier.
+fn moved(eye: Eye, by: Eye) -> Eye {
+    Eye {
+        x: eye.x + by.x,
+        y: eye.y + by.y,
+        z: (eye.z + by.z).max(20.0),
+    }
+}
+
 fn aim(eye: Eye, by: Eye, side: f64, pattern: u32) -> Eye {
     let to_eye = if pattern == VERNIER {
         side * HALF_IPD
@@ -462,6 +475,7 @@ impl App {
             };
             fresh = Some(s);
             if let Some(t) = s.captured {
+                self.motion.lock().unwrap().push(t, s.eye);
                 self.recent.push_back((t, s.eye.x));
                 if self.recent.len() > 6 {
                     self.recent.pop_front();
@@ -476,7 +490,6 @@ impl App {
         }
         if let Some(s) = fresh {
             self.base = s.eye;
-            *self.captured.lock().unwrap() = s.captured;
             let mut f = self.frame.lock().unwrap();
             f.eye = aim(self.eye_for(f.pattern), self.nudge, self.side, f.pattern);
         }
@@ -490,7 +503,7 @@ fn present(
     surface: &wgpu::Surface,
     optics: &Optics,
     frame: &Mutex<Frame>,
-    captured: &Mutex<Option<SystemTime>>,
+    motion: &Mutex<Motion>,
     stop: &AtomicBool,
     refresh_rate: f64,
 ) -> Result<(), Error> {
@@ -545,10 +558,20 @@ fn present(
         };
         lost = 0;
         let view = texture.texture.create_view(&Default::default());
-        let now = *frame.lock().unwrap();
+        let mut now = *frame.lock().unwrap();
+        let newest = {
+            let motion = motion.lock().unwrap();
+            let seen = SystemTime::now() + now.delay;
+            if now.pattern != VERNIER
+                && let Some(eye) = motion.at(seen)
+            {
+                now.eye = moved(eye, now.nudge);
+            }
+            motion.newest()
+        };
         queue.submit([renderer.draw(&device, &queue, &view, &now)]);
         queue.present(texture);
-        if let Some(age) = captured.lock().unwrap().and_then(|t| t.elapsed().ok()) {
+        if let Some(age) = newest.and_then(|t| t.elapsed().ok()) {
             ages.push(age);
         }
         if Instant::now() > begin {

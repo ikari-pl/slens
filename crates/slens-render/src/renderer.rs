@@ -2,6 +2,7 @@
 
 use crate::weave::Eye;
 use slens_core::calibration::{Map, Optics};
+use std::time::Duration;
 
 /// What to draw, changeable every frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -12,6 +13,10 @@ pub(crate) struct Frame {
     pub offset: f64,
     pub pattern: u32,
     pub swap: bool,
+    /// Added to predicted eye positions.
+    pub nudge: Eye,
+    /// From drawing a frame to seeing it.
+    pub delay: Duration,
     /// Vernier strip, 0 to 14, for pattern 4.
     pub cell: u32,
 }
@@ -25,6 +30,13 @@ impl Frame {
             offset: 0.0,
             pattern: 0,
             swap: false,
+            nudge: Eye {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            // A refresh until it is on screen, half of one to draw it, and the panel.
+            delay: Duration::from_millis(30),
             cell: 0,
         }
     }
