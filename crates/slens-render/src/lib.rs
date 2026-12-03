@@ -6,5 +6,5 @@ mod output;
 mod renderer;
 mod weave;
 
-pub use output::{Error, PatternOptions, show_pattern};
+pub use output::{Error, EyeSample, PatternOptions, show_pattern};
 pub use weave::{Eye, PANEL, phase};

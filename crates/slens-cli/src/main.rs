@@ -3,9 +3,10 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use slens_core::{Session, calibration::Optics, device};
-use slens_render::{Eye, PatternOptions};
+use slens_render::{Eye, EyeSample, PatternOptions};
 use std::path::PathBuf;
 use std::sync::{Arc, atomic::AtomicBool, atomic::Ordering::Relaxed};
+use std::time::{Duration, SystemTime};
 
 #[derive(Parser)]
 #[command(name = "slens", version, about)]
@@ -39,7 +40,8 @@ enum Cmd {
         /// Eye position in cm from the screen centre: right,up,distance.
         #[arg(long, default_value = "0,5,65", value_parser = parse_eye, allow_hyphen_values = true)]
         eye: Eye,
-        /// Read eye positions from standard input, one `x y z` line in cm each.
+        /// Read eye positions from standard input, one `x y z` line in cm each,
+        /// optionally followed by the capture time in seconds since 1970.
         #[arg(long)]
         eye_stdin: bool,
         /// Use the vendor's calibration files from this folder instead of the board's.
@@ -118,6 +120,19 @@ fn parse_eye(s: &str) -> Result<Eye, String> {
     }
 }
 
+fn parse_sample(line: &str) -> Option<EyeSample> {
+    let v: Vec<&str> = line.split_whitespace().collect();
+    let eye = parse_eye(&v.get(..3)?.join(",")).ok()?;
+    let captured = match v.get(3) {
+        Some(t) => {
+            let since = Duration::try_from_secs_f64(t.parse().ok()?).ok()?;
+            SystemTime::UNIX_EPOCH.checked_add(since)
+        }
+        None => None,
+    };
+    Some(EyeSample { eye, captured })
+}
+
 /// Switches the lens off again however the pattern ends, short of a hard kill.
 struct LensOn(Session);
 
@@ -141,8 +156,8 @@ fn pattern(eye: Eye, eye_stdin: bool, calibration: Option<PathBuf>, nominal: boo
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for line in std::io::stdin().lines().map_while(Result::ok) {
-                if let Ok(eye) = parse_eye(&line.replace(' ', ","))
-                    && send.send(eye).is_err()
+                if let Some(sample) = parse_sample(&line)
+                    && send.send(sample).is_err()
                 {
                     break;
                 }

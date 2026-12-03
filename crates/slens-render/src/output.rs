@@ -5,7 +5,7 @@ use crate::weave::{Eye, PANEL};
 use slens_core::calibration::Optics;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, KeyEvent, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -28,10 +28,18 @@ pub enum Error {
     Unsupported,
 }
 
+/// A measured eye position.
+#[derive(Debug, Clone, Copy)]
+pub struct EyeSample {
+    pub eye: Eye,
+    /// When the camera saw it, if known.
+    pub captured: Option<SystemTime>,
+}
+
 pub struct PatternOptions {
     pub eye: Eye,
     /// Measured eye positions, replacing `eye` as they arrive.
-    pub live: Option<mpsc::Receiver<Eye>>,
+    pub live: Option<mpsc::Receiver<EyeSample>>,
     /// Close when this becomes true.
     pub stop: Arc<AtomicBool>,
 }
@@ -62,6 +70,8 @@ pub fn show_pattern(optics: Optics, options: PatternOptions) -> Result<(), Error
             z: 0.0,
         },
         base: options.eye,
+        steady: options.eye,
+        captured: Arc::new(Mutex::new(None)),
         side: -1.0,
         cursor: (0.0, 0.0),
         stop: options.stop,
@@ -87,7 +97,10 @@ struct App {
     start: Frame,
     frame: Arc<Mutex<Frame>>,
     optics: Option<Optics>,
-    live: Option<mpsc::Receiver<Eye>>,
+    live: Option<mpsc::Receiver<EyeSample>>,
+    /// `base` averaged over about half a second, for the vernier.
+    steady: Eye,
+    captured: Arc<Mutex<Option<SystemTime>>>,
     /// Adjustment by keyboard, on top of `base`.
     nudge: Eye,
     base: Eye,
@@ -131,9 +144,10 @@ impl App {
             .map_err(|e| Error::Graphics(e.to_string()))?;
         let optics = self.optics.take().expect("opened once");
         let (frame, stop, rate) = (self.frame.clone(), self.stop.clone(), self.refresh_rate);
+        let captured = self.captured.clone();
         let (send, errors) = mpsc::channel();
         let thread = std::thread::spawn(move || {
-            if let Err(e) = present(&instance, &surface, &optics, &frame, &stop, rate) {
+            if let Err(e) = present(&instance, &surface, &optics, &frame, &captured, &stop, rate) {
                 let _ = send.send(e);
                 stop.store(true, Relaxed);
             }
@@ -160,6 +174,14 @@ impl App {
             } else if panicked {
                 self.result = Err(Error::Graphics("the render thread panicked".into()));
             }
+        }
+    }
+
+    fn eye_for(&self, pattern: u32) -> Eye {
+        if pattern == VERNIER {
+            self.steady
+        } else {
+            self.base
         }
     }
 
@@ -236,7 +258,7 @@ impl App {
             },
             _ => return,
         }
-        f.eye = aim(self.base, self.nudge, self.side, f.pattern);
+        f.eye = aim(self.eye_for(f.pattern), self.nudge, self.side, f.pattern);
         if let Some(r) = &self.running {
             r.window.set_cursor_visible(f.pattern == VERNIER);
         }
@@ -318,10 +340,21 @@ impl ApplicationHandler for App {
             }
             events.exit();
         }
-        if let Some(eye) = self.live.as_ref().and_then(|l| l.try_iter().last()) {
-            self.base = eye;
+        let mut fresh = None;
+        while let Some(s) = self.live.as_ref().and_then(|l| l.try_recv().ok()) {
+            let towards = |a: f64, b: f64| a + 0.06 * (b - a);
+            self.steady = Eye {
+                x: towards(self.steady.x, s.eye.x),
+                y: towards(self.steady.y, s.eye.y),
+                z: towards(self.steady.z, s.eye.z),
+            };
+            fresh = Some(s);
+        }
+        if let Some(s) = fresh {
+            self.base = s.eye;
+            *self.captured.lock().unwrap() = s.captured;
             let mut f = self.frame.lock().unwrap();
-            f.eye = aim(eye, self.nudge, self.side, f.pattern);
+            f.eye = aim(self.eye_for(f.pattern), self.nudge, self.side, f.pattern);
         }
         events.set_control_flow(ControlFlow::WaitUntil(
             Instant::now() + Duration::from_millis(4),
@@ -336,6 +369,7 @@ fn present(
     surface: &wgpu::Surface,
     optics: &Optics,
     frame: &Mutex<Frame>,
+    captured: &Mutex<Option<SystemTime>>,
     stop: &AtomicBool,
     refresh_rate: f64,
 ) -> Result<(), Error> {
@@ -363,6 +397,7 @@ fn present(
 
     // The first second is start-up and not counted.
     let begin = Instant::now() + Duration::from_secs(1);
+    let mut ages = Vec::new();
     let mut counted = 0u32;
     let mut last = begin;
     while !stop.load(Relaxed) {
@@ -382,10 +417,21 @@ fn present(
         let now = *frame.lock().unwrap();
         queue.submit([renderer.draw(&device, &queue, &view, &now)]);
         queue.present(texture);
+        if let Some(age) = captured.lock().unwrap().and_then(|t| t.elapsed().ok()) {
+            ages.push(age);
+        }
         if Instant::now() > begin {
             counted += 1;
             last = Instant::now();
         }
+    }
+    ages.sort();
+    if let (Some(median), Some(p95)) = (ages.get(ages.len() / 2), ages.get(ages.len() * 95 / 100)) {
+        println!(
+            "camera to drawing: median {} ms, 95% within {} ms (the display adds more)",
+            median.as_millis(),
+            p95.as_millis()
+        );
     }
     let seconds = (last - begin).as_secs_f64();
     if seconds > 1.0 {
