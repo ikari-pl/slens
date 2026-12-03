@@ -20,6 +20,8 @@ pub enum Error {
     NoNativeMode,
     #[error("the output is {0}x{1} pixels instead of 3840x2160, so nothing was woven")]
     NotNative(u32, u32),
+    #[error("HDR is on for this display; turn it off in System Settings > Displays")]
+    Hdr,
     #[error("cannot open the output window: {0}")]
     Window(String),
     #[error("graphics: {0}")]
@@ -129,6 +131,9 @@ impl App {
                     .with_inner_size(monitor.size()),
             )
             .map_err(|e| Error::Window(e.to_string()))?;
+        if crate::macos::hdr_is_on(self.display) == Some(true) {
+            return Err(Error::Hdr);
+        }
         window.set_simple_fullscreen(true);
         window.set_cursor_visible(false);
         window.focus_window();

@@ -99,6 +99,22 @@ fn modes(display: CGDirectDisplayID) -> Vec<CFRetained<CGDisplayMode>> {
         .collect()
 }
 
+/// Whether the display is in HDR mode, where macOS tone-maps everything. Main thread only;
+/// `None` if that cannot be told.
+pub(crate) fn hdr_is_on(display: CGDirectDisplayID) -> Option<bool> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSScreen;
+    use objc2_foundation::{NSNumber, ns_string};
+    let screens = NSScreen::screens(MainThreadMarker::new()?);
+    let screen = screens.iter().find(|s| {
+        s.deviceDescription()
+            .objectForKey(ns_string!("NSScreenNumber"))
+            .and_then(|n| n.downcast::<NSNumber>().ok())
+            .is_some_and(|n| n.unsignedIntValue() == display)
+    })?;
+    Some(screen.maximumPotentialExtendedDynamicRangeColorComponentValue() > 1.0)
+}
+
 /// wgpu labels its layer sRGB, and macOS then converts colours, which mixes the channels
 /// and with them the two views. Needed after every `configure`.
 pub(crate) fn disable_colour_matching(surface: &wgpu::Surface) {

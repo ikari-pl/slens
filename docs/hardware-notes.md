@@ -110,6 +110,16 @@ at about 63 cm, eye position from the tracking camera (Apple Vision, factory cal
   spread (3 to 4 standard errors, one session). Neither was applied.
 - The correction maps vary by about 0.01 cycles, below what this session can resolve, so
   it does not show that they are applied the right way round.
+- Second run, after that change, no manual adjustment, viewer at about 66 cm: mean error
+  +0.021 cycles (left eye +0.004, right eye +0.038), 95% of clicks within 0.075, worst
+  0.093. The pattern over the screen repeats only partly between runs (correlation 0.3 to
+  0.6); the part that does not repeat is 0.02 to 0.03 per click, so most of the spread is
+  clicking. The 0.02 target is still not shown to be met, nor shown to be missed by much.
+- Both runs together put the eyes about 1 cm farther away than measured (0.95 +- 0.20).
+  The viewer also preferred +1 cm when adjusting by hand. Not corrected yet: it could be
+  the temporary tracker. Check again with the M3 tracker.
+- Map A: leaving it out fits slightly better (1.8 standard errors). Undecided; it is
+  applied as in the references.
 - Delay from camera timestamp to drawing: median 62 ms, 95% within 75 ms. Smoothing and
   the display come on top.
 
