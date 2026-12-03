@@ -60,6 +60,14 @@ frame is view 1 of the calibration and the right half view 2.
 - Extended dynamic range is 1.0 (HDR off).
 - EDID vendor `0x0472` (ACR), model `0x0003`.
 
+- The video path is DisplayPort from the Mac, converted to HDMI before the panel
+  (`Transport` in ioreg). The colour format after conversion is not established.
+- **wgpu 30 always sets a colour space on its Metal layer** (`wgpu-hal`
+  `src/metal/surface.rs`), so macOS converts colours and mixes the channels. The
+  presenter has to clear it after every `configure`:
+  `surface.as_hal::<Metal>()`, then `render_layer().lock().setColorspace(None)`.
+  Found by reading the source; its effect on the panel is not yet confirmed.
+
 ## Still open
 
 - Pixel proof: a one-pixel pattern photographed at the panel in a native mode.
