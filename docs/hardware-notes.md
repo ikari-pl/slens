@@ -61,16 +61,38 @@ frame is view 1 of the calibration and the right half view 2.
 - EDID vendor `0x0472` (ACR), model `0x0003`.
 
 - The video path is DisplayPort from the Mac, converted to HDMI before the panel
-  (`Transport` in ioreg). The colour format after conversion is not established.
+  (`Transport` in ioreg). The pixel proof below shows that chroma is not subsampled.
 - **wgpu 30 always sets a colour space on its Metal layer** (`wgpu-hal`
   `src/metal/surface.rs`), so macOS converts colours and mixes the channels. The
   presenter has to clear it after every `configure`:
   `surface.as_hal::<Metal>()`, then `render_layer().lock().setColorspace(None)`.
-  Found by reading the source; its effect on the panel is not yet confirmed.
+  Found by reading the source. The pixel proof ran with the colour space cleared; what
+  the panel shows without that was not tested.
+
+## Pixel proof: passed
+
+A full-screen wgpu window (3840x2160, `Bgra8Unorm`, colour space cleared) in the
+1920x1080 at 2x, 60 Hz mode, lens off, photographed with a phone macro lens. Subpixels
+are resolved. Stripe periods were measured by FFT in strips next to each other in the
+same photo, so scale and tilt cancel:
+
+| Measured | Ratio | Expected |
+|---|---|---|
+| one-pixel red/blue columns : the panel's own pixel grid (solid green) | 2.000 | 2 |
+| one-pixel R,G,B columns : one-pixel black/white columns | 1.500 | 1.5 |
+
+- Each drawn pixel lands on one panel pixel; there is no scaling.
+- Chroma is not subsampled: adjacent red and blue pixels stay separate, with unlit
+  subpixels between them.
+- Subpixel order is consistent with R, G, B from left to right. In the R,G,B columns
+  the blue and the next red are neighbours, and green stands alone between dark gaps.
+- The unlit gaps read 0 in the photo in all channels. The phone's processing raises
+  contrast, so this rules out gross mixing of channels, not small leakage.
 
 ## Still open
 
-- Pixel proof: a one-pixel pattern photographed at the panel in a native mode.
-- Link colour format (RGB 4:4:4 full range).
+- Whether the link is full range (black and white levels). The phone's processing
+  clips them, so the photos cannot tell.
+- Frame pacing and modes above 60 Hz.
 - Whether the panel needs a separate 3D command besides the lens. It shows as doubling
   once a woven pattern is on screen (M2).
