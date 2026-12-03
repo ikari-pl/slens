@@ -95,10 +95,29 @@ same photo, so scale and tilt cancel:
 - The unlit gaps read 0 in the photo in all channels. The phone's processing raises
   contrast, so this rules out gross mixing of channels, not small leakage.
 
+## Weave error, first measurement
+
+`slens pattern`, pattern 5 (vernier): 15 places per eye, one click each, one seated viewer
+at about 63 cm, eye position from the tracking camera (Apple Vision, factory calibration).
+
+- With the first version of the weave the error was -0.221 cycles on average (standard
+  error 0.008), with the same sign at all 30 places. The changeover point of the weave was
+  moved by 0.25 cycles as a result, which leaves about +0.03.
+- The places differ from that average by 0.042 cycles (standard deviation). Clicking
+  accuracy is included and not known separately, so this is an upper bound on the weave
+  error, not a measurement of it. The target of 0.02 cycles (95%) is not shown to be met.
+- A distance error of -1.2 cm or a pitch error of +0.0002 would explain part of the
+  spread (3 to 4 standard errors, one session). Neither was applied.
+- The correction maps vary by about 0.01 cycles, below what this session can resolve, so
+  it does not show that they are applied the right way round.
+- Delay from camera timestamp to drawing: median 62 ms, 95% within 75 ms. Smoothing and
+  the display come on top.
+
 ## Still open
 
 - Whether the link is full range (black and white levels). The phone's processing
   clips them, so the photos cannot tell.
 - Frame pacing and modes above 60 Hz.
-- Whether the panel needs a separate 3D command besides the lens. It shows as doubling
-  once a woven pattern is on screen (M2).
+- Whether the panel needs a separate 3D command besides the lens. One eye sees a nearly
+  solid colour on the red/blue pattern, which speaks against it; the depth scene has not
+  been confirmed yet.

@@ -20,6 +20,10 @@ struct Params {
 
 const PANEL = vec2f(3840.0, 2160.0);
 const FILTER_SLOPE = 10.0;
+// The phase that a viewer at exactly `eye` sees; the views change over there and half a
+// cycle away. Measured on a PSV27-2 with the vernier: -0.22, see docs/hardware-notes.md.
+// -0.25 is the round value it is taken to be.
+const BETWEEN_EYES = -0.25;
 const CROSSTALK = 0.0128535 / (1.0 - 0.0128535);
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -66,7 +70,7 @@ fn vernier(frag: vec2f) -> vec3f {
   let d = frag - centre;
   if (abs(d.x) > 366.0 || abs(d.y) > 66.0) { return vec3f(0.0); }
   if (abs(d.x) > 360.0 || abs(d.y) > 60.0) { return vec3f(0.5); }
-  let ph = fract(phase(frag) + d.x / 720.0 + 0.5);
+  let ph = fract(phase(frag) - BETWEEN_EYES + d.x / 720.0 + 0.5);
   return step(abs(ph - 0.5), vec3f(0.05));
 }
 
@@ -89,7 +93,7 @@ fn vernier(frag: vec2f) -> vec3f {
   let diff = right - left;
   let l = left - CROSSTALK * diff;
   let r = right + CROSSTALK * diff;
-  let t = abs(2.0 * fract(ph - 0.25) - 1.0);
+  let t = abs(2.0 * fract(ph - BETWEEN_EYES - 0.25) - 1.0);
   let w = clamp(-t * FILTER_SLOPE + FILTER_SLOPE * 0.5 + 0.5, vec3f(0.0), vec3f(1.0));
   return vec4f(mix(l, r, w), 1.0);
 }
