@@ -38,6 +38,9 @@ enum Cmd {
         /// Eye position in cm from the screen centre: right,up,distance.
         #[arg(long, default_value = "0,5,65", value_parser = parse_eye, allow_hyphen_values = true)]
         eye: Eye,
+        /// Read eye positions from standard input, one `x y z` line in cm each.
+        #[arg(long)]
+        eye_stdin: bool,
         /// Use the vendor's calibration files from this folder instead of the board's.
         #[arg(long, value_name = "DIR", conflicts_with = "nominal")]
         calibration: Option<PathBuf>,
@@ -89,9 +92,10 @@ fn main() -> Result<()> {
         Cmd::Off => set(false)?,
         Cmd::Pattern {
             eye,
+            eye_stdin,
             calibration,
             nominal,
-        } => pattern(eye, calibration, nominal)?,
+        } => pattern(eye, eye_stdin, calibration, nominal)?,
     }
     Ok(())
 }
@@ -127,10 +131,24 @@ impl Drop for LensOn {
     }
 }
 
-fn pattern(eye: Eye, calibration: Option<PathBuf>, nominal: bool) -> Result<()> {
+fn pattern(eye: Eye, eye_stdin: bool, calibration: Option<PathBuf>, nominal: bool) -> Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     ctrlc::set_handler(move || flag.store(true, Relaxed))?;
+
+    let live = eye_stdin.then(|| {
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines().map_while(Result::ok) {
+                if let Ok(eye) = parse_eye(&line.replace(' ', ","))
+                    && send.send(eye).is_err()
+                {
+                    break;
+                }
+            }
+        });
+        receive
+    });
 
     let mut session = Session::open()?;
     let optics = match calibration {
@@ -143,7 +161,7 @@ fn pattern(eye: Eye, calibration: Option<PathBuf>, nominal: bool) -> Result<()> 
     }
     let mut lens = LensOn(session);
     lens.0.set_lens(true)?;
-    slens_render::show_pattern(optics, PatternOptions { eye, stop })?;
+    slens_render::show_pattern(optics, PatternOptions { eye, live, stop })?;
     Ok(())
 }
 

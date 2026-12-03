@@ -30,6 +30,8 @@ pub enum Error {
 
 pub struct PatternOptions {
     pub eye: Eye,
+    /// Measured eye positions, replacing `eye` as they arrive.
+    pub live: Option<mpsc::Receiver<Eye>>,
     /// Close when this becomes true.
     pub stop: Arc<AtomicBool>,
 }
@@ -53,6 +55,13 @@ pub fn show_pattern(optics: Optics, options: PatternOptions) -> Result<(), Error
         start: frame,
         frame: Arc::new(Mutex::new(frame)),
         optics: Some(optics),
+        live: options.live,
+        nudge: Eye {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        base: options.eye,
         stop: options.stop,
         running: None,
         result: Ok(()),
@@ -76,6 +85,10 @@ struct App {
     start: Frame,
     frame: Arc<Mutex<Frame>>,
     optics: Option<Optics>,
+    live: Option<mpsc::Receiver<Eye>>,
+    /// Adjustment by keyboard, on top of `base`.
+    nudge: Eye,
+    base: Eye,
     stop: Arc<AtomicBool>,
     running: Option<Running>,
     result: Result<(), Error>,
@@ -149,14 +162,14 @@ impl App {
         let mut f = self.frame.lock().unwrap();
         match key {
             Key::Named(NamedKey::Escape) => self.stop.store(true, Relaxed),
-            Key::Named(NamedKey::ArrowLeft) => f.eye.x -= 0.25,
-            Key::Named(NamedKey::ArrowRight) => f.eye.x += 0.25,
-            Key::Named(NamedKey::ArrowUp) => f.eye.y += 0.5,
-            Key::Named(NamedKey::ArrowDown) => f.eye.y -= 0.5,
+            Key::Named(NamedKey::ArrowLeft) => self.nudge.x -= 0.25,
+            Key::Named(NamedKey::ArrowRight) => self.nudge.x += 0.25,
+            Key::Named(NamedKey::ArrowUp) => self.nudge.y += 0.5,
+            Key::Named(NamedKey::ArrowDown) => self.nudge.y -= 0.5,
             Key::Character(c) => match c.as_str() {
                 "1" | "2" | "3" | "4" => f.pattern = c.parse::<u32>().unwrap() - 1,
-                "-" => f.eye.z = (f.eye.z - 1.0).max(20.0),
-                "=" | "+" => f.eye.z += 1.0,
+                "-" => self.nudge.z -= 1.0,
+                "=" | "+" => self.nudge.z += 1.0,
                 "[" => f.offset -= 0.02,
                 "]" => f.offset += 0.02,
                 "p" => f.pitch -= 0.0002,
@@ -165,6 +178,11 @@ impl App {
                 "L" => f.slant += 0.0002,
                 "s" => f.swap = !f.swap,
                 "r" => {
+                    self.nudge = Eye {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                    };
                     *f = Frame {
                         pattern: f.pattern,
                         ..self.start
@@ -174,17 +192,29 @@ impl App {
             },
             _ => return,
         }
+        f.eye = moved(self.base, self.nudge);
         println!(
-            "eye {:.2} {:.2} {:.2} cm  offset {:+.2}  pitch {:.4}  slant {:.4}  swap {}  pattern {}",
+            "eye {:.2} {:.2} {:.2} cm  nudge {:+.2} {:+.2} {:+.2}  offset {:+.2}  pitch {:.4}  slant {:.4}  swap {}  pattern {}",
             f.eye.x,
             f.eye.y,
             f.eye.z,
+            self.nudge.x,
+            self.nudge.y,
+            self.nudge.z,
             f.offset,
             f.pitch,
             f.slant,
             f.swap,
             f.pattern + 1
         );
+    }
+}
+
+fn moved(eye: Eye, by: Eye) -> Eye {
+    Eye {
+        x: eye.x + by.x,
+        y: eye.y + by.y,
+        z: (eye.z + by.z).max(20.0),
     }
 }
 
@@ -225,8 +255,12 @@ impl ApplicationHandler for App {
             }
             events.exit();
         }
+        if let Some(eye) = self.live.as_ref().and_then(|l| l.try_iter().last()) {
+            self.base = eye;
+            self.frame.lock().unwrap().eye = moved(eye, self.nudge);
+        }
         events.set_control_flow(ControlFlow::WaitUntil(
-            Instant::now() + Duration::from_millis(50),
+            Instant::now() + Duration::from_millis(4),
         ));
     }
 }
