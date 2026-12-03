@@ -12,3 +12,7 @@ getrandom = "0.2"
 # Login response, see src/auth.rs.
 sha3 = "0.10"
 hmac = "0.12"
+# Factory calibration, see src/calibration.rs.
+sha2 = "0.10"
+png = "0.18"
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["aes256"] }

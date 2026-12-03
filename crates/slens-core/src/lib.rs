@@ -5,6 +5,7 @@
 //! console has a bootloader command that must never be sent.
 
 mod auth;
+pub mod calibration;
 mod command;
 pub mod device;
 mod error;

@@ -1,0 +1,18 @@
+[package]
+name = "slens-render"
+description = "Weaves left and right views for lenticular LeiaSR displays"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+slens-core = { path = "../slens-core" }
+wgpu = "30"
+winit = "0.30"
+pollster = "1"
+thiserror = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-quartz-core = "0.3"

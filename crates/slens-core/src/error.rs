@@ -50,6 +50,8 @@ pub enum Error {
     NoSession,
     #[error("the lens did not change state")]
     LensUnchanged,
+    #[error("factory calibration: {0}")]
+    Calibration(String),
     #[error("no secure random numbers available: {0}")]
     Random(getrandom::Error),
 }

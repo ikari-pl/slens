@@ -17,6 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (Calibration::Camera, "calcam.bin"),
         (Calibration::Tracker, "calet.bin"),
         (Calibration::Optics, "cal3d.bin"),
+        (Calibration::Chip, "chip.bin"),
     ] {
         let start = Instant::now();
         let data = session.read_calibration(which)?;

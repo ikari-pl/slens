@@ -62,6 +62,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 - `crates/slens-core`: discovery, protocol, login
+- `crates/slens-render`: weaving and the full-screen output (macOS only so far)
 - `crates/slens-cli`: the `slens` binary
 
 The login code can also be checked against real captured logins, with

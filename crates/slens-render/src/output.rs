@@ -1,0 +1,300 @@
+//! The full-screen output window and the test patterns shown in it.
+
+use crate::renderer::{FORMAT, Frame, Renderer};
+use crate::weave::{Eye, PANEL};
+use slens_core::calibration::Optics;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+use winit::application::ApplicationHandler;
+use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{Key, NamedKey};
+use winit::window::{Window, WindowId};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("no SpatialLabs display found")]
+    NoPanel,
+    #[error("the display has no usable 3840x2160 mode without scaling")]
+    NoNativeMode,
+    #[error("the output is {0}x{1} pixels instead of 3840x2160, so nothing was woven")]
+    NotNative(u32, u32),
+    #[error("cannot open the output window: {0}")]
+    Window(String),
+    #[error("graphics: {0}")]
+    Graphics(String),
+    #[error("weaving is only implemented on macOS so far")]
+    Unsupported,
+}
+
+pub struct PatternOptions {
+    pub eye: Eye,
+    /// Close when this becomes true.
+    pub stop: Arc<AtomicBool>,
+}
+
+/// Show woven test patterns until Escape, and report frame pacing.
+#[cfg(not(target_os = "macos"))]
+pub fn show_pattern(_: Optics, _: PatternOptions) -> Result<(), Error> {
+    Err(Error::Unsupported)
+}
+
+/// Show woven test patterns until Escape, and report frame pacing.
+#[cfg(target_os = "macos")]
+pub fn show_pattern(optics: Optics, options: PatternOptions) -> Result<(), Error> {
+    let display = crate::macos::find_panel().ok_or(Error::NoPanel)?;
+    let mode = crate::macos::NativeMode::enter(display).ok_or(Error::NoNativeMode)?;
+    let events = EventLoop::new().map_err(|e| Error::Window(e.to_string()))?;
+    let frame = Frame::new(&optics, options.eye);
+    let mut app = App {
+        display,
+        refresh_rate: mode.refresh_rate(),
+        start: frame,
+        frame: Arc::new(Mutex::new(frame)),
+        optics: Some(optics),
+        stop: options.stop,
+        running: None,
+        result: Ok(()),
+    };
+    events
+        .run_app(&mut app)
+        .map_err(|e| Error::Window(e.to_string()))?;
+    app.finish();
+    app.result
+}
+
+struct Running {
+    window: Arc<Window>,
+    thread: std::thread::JoinHandle<()>,
+    errors: mpsc::Receiver<Error>,
+}
+
+struct App {
+    display: u32,
+    refresh_rate: f64,
+    start: Frame,
+    frame: Arc<Mutex<Frame>>,
+    optics: Option<Optics>,
+    stop: Arc<AtomicBool>,
+    running: Option<Running>,
+    result: Result<(), Error>,
+}
+
+impl App {
+    #[cfg(target_os = "macos")]
+    fn open(&mut self, events: &ActiveEventLoop) -> Result<(), Error> {
+        use winit::platform::macos::{MonitorHandleExtMacOS, WindowExtMacOS};
+        let monitor = events
+            .available_monitors()
+            .find(|m| m.native_id() == self.display)
+            .ok_or(Error::NoPanel)?;
+        let window = events
+            .create_window(
+                Window::default_attributes()
+                    .with_title("slens")
+                    .with_decorations(false)
+                    .with_position(monitor.position())
+                    .with_inner_size(monitor.size()),
+            )
+            .map_err(|e| Error::Window(e.to_string()))?;
+        window.set_simple_fullscreen(true);
+        window.set_cursor_visible(false);
+        window.focus_window();
+        let size = window.inner_size();
+        if (size.width, size.height) != PANEL {
+            return Err(Error::NotNative(size.width, size.height));
+        }
+        let window = Arc::new(window);
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        // On macOS this has to happen on the main thread; presenting does not.
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(|e| Error::Graphics(e.to_string()))?;
+        let optics = self.optics.take().expect("opened once");
+        let (frame, stop, rate) = (self.frame.clone(), self.stop.clone(), self.refresh_rate);
+        let (send, errors) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            if let Err(e) = present(&instance, &surface, &optics, &frame, &stop, rate) {
+                let _ = send.send(e);
+                stop.store(true, Relaxed);
+            }
+        });
+        self.running = Some(Running {
+            window,
+            thread,
+            errors,
+        });
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn open(&mut self, _: &ActiveEventLoop) -> Result<(), Error> {
+        Err(Error::Unsupported)
+    }
+
+    fn finish(&mut self) {
+        self.stop.store(true, Relaxed);
+        if let Some(running) = self.running.take() {
+            let panicked = running.thread.join().is_err();
+            if let Ok(e) = running.errors.try_recv() {
+                self.result = Err(e);
+            } else if panicked {
+                self.result = Err(Error::Graphics("the render thread panicked".into()));
+            }
+        }
+    }
+
+    fn key(&mut self, key: &Key) {
+        let mut f = self.frame.lock().unwrap();
+        match key {
+            Key::Named(NamedKey::Escape) => self.stop.store(true, Relaxed),
+            Key::Named(NamedKey::ArrowLeft) => f.eye.x -= 0.25,
+            Key::Named(NamedKey::ArrowRight) => f.eye.x += 0.25,
+            Key::Named(NamedKey::ArrowUp) => f.eye.y += 0.5,
+            Key::Named(NamedKey::ArrowDown) => f.eye.y -= 0.5,
+            Key::Character(c) => match c.as_str() {
+                "1" | "2" | "3" | "4" => f.pattern = c.parse::<u32>().unwrap() - 1,
+                "-" => f.eye.z = (f.eye.z - 1.0).max(20.0),
+                "=" | "+" => f.eye.z += 1.0,
+                "[" => f.offset -= 0.02,
+                "]" => f.offset += 0.02,
+                "p" => f.pitch -= 0.0002,
+                "P" => f.pitch += 0.0002,
+                "l" => f.slant -= 0.0002,
+                "L" => f.slant += 0.0002,
+                "s" => f.swap = !f.swap,
+                "r" => {
+                    *f = Frame {
+                        pattern: f.pattern,
+                        ..self.start
+                    }
+                }
+                _ => return,
+            },
+            _ => return,
+        }
+        println!(
+            "eye {:.2} {:.2} {:.2} cm  offset {:+.2}  pitch {:.4}  slant {:.4}  swap {}  pattern {}",
+            f.eye.x,
+            f.eye.y,
+            f.eye.z,
+            f.offset,
+            f.pitch,
+            f.slant,
+            f.swap,
+            f.pattern + 1
+        );
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if self.running.is_none()
+            && let Err(e) = self.open(events)
+        {
+            self.result = Err(e);
+            events.exit();
+        }
+    }
+
+    fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => self.stop.store(true, Relaxed),
+            WindowEvent::Resized(size) if (size.width, size.height) != PANEL => {
+                self.result = Err(Error::NotNative(size.width, size.height));
+                self.stop.store(true, Relaxed);
+            }
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        state: ElementState::Pressed,
+                        logical_key,
+                        ..
+                    },
+                ..
+            } => self.key(&logical_key),
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        if self.stop.load(Relaxed) {
+            if let Some(r) = &self.running {
+                r.window.set_visible(false);
+            }
+            events.exit();
+        }
+        events.set_control_flow(ControlFlow::WaitUntil(
+            Instant::now() + Duration::from_millis(50),
+        ));
+    }
+}
+
+/// Weave and present on every display refresh until told to stop.
+#[cfg(target_os = "macos")]
+fn present(
+    instance: &wgpu::Instance,
+    surface: &wgpu::Surface,
+    optics: &Optics,
+    frame: &Mutex<Frame>,
+    stop: &AtomicBool,
+    refresh_rate: f64,
+) -> Result<(), Error> {
+    let graphics = |e: &dyn std::fmt::Display| Error::Graphics(e.to_string());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        compatible_surface: Some(surface),
+        ..Default::default()
+    }))
+    .map_err(|e| graphics(&e))?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
+        .map_err(|e| graphics(&e))?;
+    let mut config = surface
+        .get_default_config(&adapter, PANEL.0, PANEL.1)
+        .ok_or(graphics(&"the GPU cannot draw to this display"))?;
+    // Not an sRGB format: the weave works on encoded values.
+    config.format = FORMAT;
+    config.present_mode = wgpu::PresentMode::Fifo;
+    config.desired_maximum_frame_latency = 1;
+    let configure = || {
+        surface.configure(&device, &config);
+        crate::macos::disable_colour_matching(surface);
+    };
+    configure();
+    let renderer = Renderer::new(&device, &queue, FORMAT, optics, "fs");
+
+    // The first second is start-up and not counted.
+    let begin = Instant::now() + Duration::from_secs(1);
+    let mut counted = 0u32;
+    let mut last = begin;
+    while !stop.load(Relaxed) {
+        let texture = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                configure();
+                continue;
+            }
+            _ => {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+        };
+        let view = texture.texture.create_view(&Default::default());
+        let now = *frame.lock().unwrap();
+        queue.submit([renderer.draw(&device, &queue, &view, &now)]);
+        queue.present(texture);
+        if Instant::now() > begin {
+            counted += 1;
+            last = Instant::now();
+        }
+    }
+    let seconds = (last - begin).as_secs_f64();
+    if seconds > 1.0 {
+        println!(
+            "{counted} frames in {seconds:.1} s; the display refreshed about {:.0} times",
+            seconds * refresh_rate
+        );
+    }
+    Ok(())
+}

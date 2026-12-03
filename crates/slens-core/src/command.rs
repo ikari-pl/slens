@@ -29,6 +29,8 @@ pub enum Calibration {
     Tracker,
     /// Lens optics.
     Optics,
+    /// Chip identity, which unlocks the optics block.
+    Chip,
 }
 
 impl Command {
@@ -46,6 +48,7 @@ impl Command {
             Self::ReadCalibration(Calibration::Camera) => "SR+CALCAM",
             Self::ReadCalibration(Calibration::Tracker) => "SR+CALET",
             Self::ReadCalibration(Calibration::Optics) => "SR+CAL3D",
+            Self::ReadCalibration(Calibration::Chip) => "SR+CHIP",
         }
     }
 
@@ -98,6 +101,7 @@ mod tests {
             Command::ReadCalibration(Calibration::Camera),
             Command::ReadCalibration(Calibration::Tracker),
             Command::ReadCalibration(Calibration::Optics),
+            Command::ReadCalibration(Calibration::Chip),
         ];
         for b in 0..=255 {
             all.push(Command::SetHostNonce([b; 64]));

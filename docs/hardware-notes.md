@@ -40,9 +40,15 @@ Replies are `\r\n<payload>\r\nOK\r\n`.
 |---|---|---|
 | `SR+CALCAM` | 256 bytes | header 248, version 1, then doubles; parses as stereo intrinsics, distortion, rotation, translation |
 | `SR+CALET` | 256 bytes | header 56, version 1; camera-to-display translation (cm) and rotation (degrees) |
-| `SR+CAL3D` | 131072 bytes | length word, then a 7z archive of about 96 kB; contents not opened |
+| `SR+CAL3D` | 131072 bytes | length word, then an encrypted 7z archive of about 96 kB |
+| `SR+CHIP` | 32 bytes | printable chip identity; the archive password derives from it |
 
 Sizes and headers are the same as those macdissey-3d documents for the Samsung G90XF.
+
+The archive opens the same way as the Samsung's and holds `3dstack.eini` and two
+correction maps. On this unit: pitch 5.442 subpixels, slant 0.2975, spacing 0.2215 cm,
+index 1.52, pixel size 0.015525 cm, layout LRGB, no `phc`. The maps are **960x540**
+8-bit greyscale, not 480x270 as on the Samsung.
 
 Plausibility: focal length about 478 px, stereo baseline 12.0 cm. Triangulating a
 seated viewer's eyes by hand from one frame gives about 82 cm. The left half of the

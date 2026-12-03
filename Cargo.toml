@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/slens-core", "crates/slens-cli"]
+members = ["crates/slens-core", "crates/slens-render", "crates/slens-cli"]
 
 [workspace.package]
 version = "0.1.0"
