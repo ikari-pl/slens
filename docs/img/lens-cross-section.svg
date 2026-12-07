@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="430" viewBox="0 0 880 430" role="img" aria-label="Cross-section of a lenticular lens sending alternate subpixels to each eye">
+<title>Cross-section of a lenticular lens sending alternate subpixels to each eye</title>
+<rect width="880" height="430" fill="#ffffff"/>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2430"/></marker>
+<marker id="arrowL" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e8892b"/></marker>
+<marker id="arrowR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f7ed8"/></marker>
+</defs>
+<rect x="120" y="255" width="616" height="85" fill="#dbe9f6"/>
+<rect x="121.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="143.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="165.0" y="340" width="20" height="26" fill="#e8892b"/>
+<rect x="187.0" y="340" width="20" height="26" fill="#e8892b"/>
+<path d="M120.0,255 Q164.0,213 208.0,255" fill="#dbe9f6" stroke="#1f2430" stroke-width="1.3"/>
+<line x1="186.0" y1="340.0" x2="164.0" y2="234.0" stroke="#e8892b" stroke-width="1" opacity="0.8"/>
+<line x1="142.0" y1="340.0" x2="164.0" y2="234.0" stroke="#2f7ed8" stroke-width="1" opacity="0.8"/>
+<line x1="164.0" y1="234.0" x2="330.0" y2="74.0" stroke="#e8892b" stroke-width="1" opacity="0.55"/>
+<line x1="164.0" y1="234.0" x2="490.0" y2="74.0" stroke="#2f7ed8" stroke-width="1" opacity="0.55"/>
+<rect x="209.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="231.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="253.0" y="340" width="20" height="26" fill="#e8892b"/>
+<rect x="275.0" y="340" width="20" height="26" fill="#e8892b"/>
+<path d="M208.0,255 Q252.0,213 296.0,255" fill="#dbe9f6" stroke="#1f2430" stroke-width="1.3"/>
+<line x1="274.0" y1="340.0" x2="252.0" y2="234.0" stroke="#e8892b" stroke-width="1" opacity="0.8"/>
+<line x1="230.0" y1="340.0" x2="252.0" y2="234.0" stroke="#2f7ed8" stroke-width="1" opacity="0.8"/>
+<line x1="252.0" y1="234.0" x2="330.0" y2="74.0" stroke="#e8892b" stroke-width="1" opacity="0.55"/>
+<line x1="252.0" y1="234.0" x2="490.0" y2="74.0" stroke="#2f7ed8" stroke-width="1" opacity="0.55"/>
+<rect x="297.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="319.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="341.0" y="340" width="20" height="26" fill="#e8892b"/>
+<rect x="363.0" y="340" width="20" height="26" fill="#e8892b"/>
+<path d="M296.0,255 Q340.0,213 384.0,255" fill="#dbe9f6" stroke="#1f2430" stroke-width="1.3"/>
+<line x1="362.0" y1="340.0" x2="340.0" y2="234.0" stroke="#e8892b" stroke-width="1" opacity="0.8"/>
+<line x1="318.0" y1="340.0" x2="340.0" y2="234.0" stroke="#2f7ed8" stroke-width="1" opacity="0.8"/>
+<line x1="340.0" y1="234.0" x2="330.0" y2="74.0" stroke="#e8892b" stroke-width="1" opacity="0.55"/>
+<line x1="340.0" y1="234.0" x2="490.0" y2="74.0" stroke="#2f7ed8" stroke-width="1" opacity="0.55"/>
+<rect x="385.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="407.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="429.0" y="340" width="20" height="26" fill="#e8892b"/>
+<rect x="451.0" y="340" width="20" height="26" fill="#e8892b"/>
+<path d="M384.0,255 Q428.0,213 472.0,255" fill="#dbe9f6" stroke="#1f2430" stroke-width="1.3"/>
+<line x1="450.0" y1="340.0" x2="428.0" y2="234.0" stroke="#e8892b" stroke-width="1" opacity="0.8"/>
+<line x1="406.0" y1="340.0" x2="428.0" y2="234.0" stroke="#2f7ed8" stroke-width="1" opacity="0.8"/>
+<line x1="428.0" y1="234.0" x2="330.0" y2="74.0" stroke="#e8892b" stroke-width="1" opacity="0.55"/>
+<line x1="428.0" y1="234.0" x2="490.0" y2="74.0" stroke="#2f7ed8" stroke-width="1" opacity="0.55"/>
+<rect x="473.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="495.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="517.0" y="340" width="20" height="26" fill="#e8892b"/>
+<rect x="539.0" y="340" width="20" height="26" fill="#e8892b"/>
+<path d="M472.0,255 Q516.0,213 560.0,255" fill="#dbe9f6" stroke="#1f2430" stroke-width="1.3"/>
+<line x1="538.0" y1="340.0" x2="516.0" y2="234.0" stroke="#e8892b" stroke-width="1" opacity="0.8"/>
+<line x1="494.0" y1="340.0" x2="516.0" y2="234.0" stroke="#2f7ed8" stroke-width="1" opacity="0.8"/>
+<line x1="516.0" y1="234.0" x2="330.0" y2="74.0" stroke="#e8892b" stroke-width="1" opacity="0.55"/>
+<line x1="516.0" y1="234.0" x2="490.0" y2="74.0" stroke="#2f7ed8" stroke-width="1" opacity="0.55"/>
+<rect x="561.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="583.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="605.0" y="340" width="20" height="26" fill="#e8892b"/>
+<rect x="627.0" y="340" width="20" height="26" fill="#e8892b"/>
+<path d="M560.0,255 Q604.0,213 648.0,255" fill="#dbe9f6" stroke="#1f2430" stroke-width="1.3"/>
+<line x1="626.0" y1="340.0" x2="604.0" y2="234.0" stroke="#e8892b" stroke-width="1" opacity="0.8"/>
+<line x1="582.0" y1="340.0" x2="604.0" y2="234.0" stroke="#2f7ed8" stroke-width="1" opacity="0.8"/>
+<line x1="604.0" y1="234.0" x2="330.0" y2="74.0" stroke="#e8892b" stroke-width="1" opacity="0.55"/>
+<line x1="604.0" y1="234.0" x2="490.0" y2="74.0" stroke="#2f7ed8" stroke-width="1" opacity="0.55"/>
+<rect x="649.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="671.0" y="340" width="20" height="26" fill="#2f7ed8"/>
+<rect x="693.0" y="340" width="20" height="26" fill="#e8892b"/>
+<rect x="715.0" y="340" width="20" height="26" fill="#e8892b"/>
+<path d="M648.0,255 Q692.0,213 736.0,255" fill="#dbe9f6" stroke="#1f2430" stroke-width="1.3"/>
+<line x1="714.0" y1="340.0" x2="692.0" y2="234.0" stroke="#e8892b" stroke-width="1" opacity="0.8"/>
+<line x1="670.0" y1="340.0" x2="692.0" y2="234.0" stroke="#2f7ed8" stroke-width="1" opacity="0.8"/>
+<line x1="692.0" y1="234.0" x2="330.0" y2="74.0" stroke="#e8892b" stroke-width="1" opacity="0.55"/>
+<line x1="692.0" y1="234.0" x2="490.0" y2="74.0" stroke="#2f7ed8" stroke-width="1" opacity="0.55"/>
+<ellipse cx="330" cy="60" rx="22" ry="12" fill="#fff" stroke="#1f2430" stroke-width="1.5"/><circle cx="330" cy="60" r="7" fill="#e8892b"/><text x="330.0" y="40.0" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#e8892b" text-anchor="middle" font-weight="bold">left eye</text>
+<ellipse cx="490" cy="60" rx="22" ry="12" fill="#fff" stroke="#1f2430" stroke-width="1.5"/><circle cx="490" cy="60" r="7" fill="#2f7ed8"/><text x="490.0" y="40.0" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#2f7ed8" text-anchor="middle" font-weight="bold">right eye</text>
+<text x="748.0" y="241.0" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2430" text-anchor="start" font-weight="normal">lenticular lens</text>
+<text x="748.0" y="257.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6b7280" text-anchor="start" font-weight="normal">(cylinder lenses,</text>
+<text x="748.0" y="272.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6b7280" text-anchor="start" font-weight="normal">switchable)</text>
+<text x="748.0" y="319.5" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6b7280" text-anchor="start" font-weight="normal">glass, d ≈ 2.2 mm</text>
+<text x="748.0" y="334.5" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6b7280" text-anchor="start" font-weight="normal">index n ≈ 1.52</text>
+<text x="748.0" y="358.0" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2430" text-anchor="start" font-weight="normal">subpixels</text>
+<text x="120.0" y="390.0" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#e8892b" text-anchor="start" font-weight="bold">orange: left view</text>
+<text x="260.0" y="390.0" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#2f7ed8" text-anchor="start" font-weight="bold">blue: right view</text>
+<text x="120.0" y="410.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6b7280" text-anchor="start" font-weight="normal" font-style="italic">Schematic: the real lens is about 5.44 subpixels wide and slanted, so the split is not whole columns.</text>
+</svg>

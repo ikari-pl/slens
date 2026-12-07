@@ -2,7 +2,9 @@
 //!
 //! Ported to Rust from `Sources/OdysseyCore/ControllerAuthentication.swift` in
 //! <https://github.com/Fulviuus/macdissey-3d>, commit 846e8ef. The key is a constant
-//! common to these controllers, not a user's credential. Licence of the original:
+//! common to these controllers, not a user's credential. It is included for
+//! interoperability with hardware the user owns (17 U.S.C. §1201(f); Article 6 of
+//! Directive 2009/24/EC). Licence of the original:
 //!
 //! MIT License
 //!
