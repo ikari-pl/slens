@@ -54,6 +54,9 @@ pub enum Error {
     Unsupported,
 }
 
+/// Samples older than this, or from the future, are not used to predict movement.
+const TRUSTED_AGE: Duration = Duration::from_millis(500);
+
 /// A measured eye position.
 #[derive(Debug, Clone, Copy)]
 pub struct EyeSample {
@@ -474,18 +477,27 @@ impl App {
                 z: towards(self.steady.z, s.eye.z),
             };
             fresh = Some(s);
-            if let Some(t) = s.captured {
-                self.motion.lock().unwrap().push(t, s.eye);
-                self.recent.push_back((t, s.eye.x));
-                if self.recent.len() > 6 {
-                    self.recent.pop_front();
-                }
-                let (t0, x0) = self.recent[0];
-                let dt = t.duration_since(t0).unwrap_or_default();
-                // 3 cm/s is clearly moving and clearly above the tracking noise.
-                if (s.eye.x - x0).abs() > 3.0 * dt.as_secs_f64() && !dt.is_zero() {
-                    self.moved_at = Some(t0 + dt / 2);
-                }
+            // Predict only from times that fit this machine's clock. A sender whose clock is
+            // off would otherwise push every frame the full extrapolation limit ahead, and
+            // after an untimed sample the old timed ones would outvote it.
+            let Some(t) = s
+                .captured
+                .filter(|t| t.elapsed().is_ok_and(|a| a < TRUSTED_AGE))
+            else {
+                self.motion.lock().unwrap().clear();
+                self.recent.clear();
+                continue;
+            };
+            self.motion.lock().unwrap().push(t, s.eye);
+            self.recent.push_back((t, s.eye.x));
+            if self.recent.len() > 6 {
+                self.recent.pop_front();
+            }
+            let (t0, x0) = self.recent[0];
+            let dt = t.duration_since(t0).unwrap_or_default();
+            // 3 cm/s is clearly moving and clearly above the tracking noise.
+            if (s.eye.x - x0).abs() > 3.0 * dt.as_secs_f64() && !dt.is_zero() {
+                self.moved_at = Some(t0 + dt / 2);
             }
         }
         if let Some(s) = fresh {

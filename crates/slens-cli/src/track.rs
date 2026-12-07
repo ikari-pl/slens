@@ -30,19 +30,28 @@ pub struct Options {
 }
 
 /// Track in the background, sending believable positions until the receiver is gone.
-pub fn follow(geometry: CameraGeometry) -> Result<Receiver<EyeSample>> {
+///
+/// If tracking fails, `stop` is set: weaving for a position that no longer follows the
+/// viewer would look like a broken display rather than a stopped tracker.
+pub fn follow(geometry: CameraGeometry, stop: Arc<AtomicBool>) -> Result<Receiver<EyeSample>> {
     let mut detector = Detector::new()?;
     let frames = open_camera()?;
     let (send, receive) = channel();
     std::thread::spawn(move || {
-        for frame in frames {
+        let fail = |why: String| {
+            eprintln!("tracking stopped: {why}");
+            stop.store(true, Relaxed);
+        };
+        loop {
+            let frame = match frames.recv_timeout(Duration::from_secs(3)) {
+                Ok(f) => f,
+                Err(RecvTimeoutError::Timeout) => return fail("the camera sends no frames".into()),
+                Err(RecvTimeoutError::Disconnected) => return fail("the camera stopped".into()),
+            };
             let p = match detector.find(&frame.luma) {
                 Ok(Some(faces)) => locate(&geometry, faces),
                 Ok(None) => continue,
-                Err(e) => {
-                    eprintln!("tracking stopped: {e}");
-                    return;
-                }
+                Err(e) => return fail(e.to_string()),
             };
             let [x, y, z] = p.eyes;
             let believable =
@@ -55,7 +64,6 @@ pub fn follow(geometry: CameraGeometry) -> Result<Receiver<EyeSample>> {
                 return;
             }
         }
-        eprintln!("the tracking camera stopped");
     });
     Ok(receive)
 }
@@ -79,12 +87,13 @@ pub fn run(options: &Options) -> Result<()> {
         return report.finish();
     }
 
+    // The camera first: if it cannot open, no empty clip is left behind to block a retry.
+    let frames = open_camera()?;
     let mut writer = options
         .record
         .as_deref()
         .map(clip::Writer::create)
         .transpose()?;
-    let frames = open_camera()?;
     if writer.is_some() {
         eprintln!("recording for {} s", options.seconds);
     }

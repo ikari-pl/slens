@@ -30,6 +30,11 @@ impl Motion {
         }
     }
 
+    /// Forget the movement so far, so that only newer samples count.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
     /// When the newest sample was taken.
     pub fn newest(&self) -> Option<SystemTime> {
         self.0.back().map(|s| s.0)

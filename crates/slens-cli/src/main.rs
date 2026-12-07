@@ -193,7 +193,10 @@ fn pattern(
         None => Optics::from_board(&mut session)?,
     };
     if track {
-        live = Some(track::follow(CameraGeometry::from_board(&mut session)?)?);
+        live = Some(track::follow(
+            CameraGeometry::from_board(&mut session)?,
+            stop.clone(),
+        )?);
     }
     if !optics.calibrated {
         println!("uncalibrated: expect a poor image");

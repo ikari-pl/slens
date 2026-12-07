@@ -57,14 +57,18 @@ impl Iterator for Reader {
             Err(e) => return Some(Err(e)),
         }
         let mut luma = vec![0; 2 * WIDTH * HEIGHT];
-        let read = self.0.read_exact(&mut luma).and_then(|()| {
-            let since = Duration::try_from_secs_f64(f64::from_le_bytes(at))
-                .map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
-            Ok(Frame {
+        // A recording killed mid-frame ends there; the frames before it are still good.
+        match self.0.read_exact(&mut luma) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::UnexpectedEof => return None,
+            Err(e) => return Some(Err(e)),
+        }
+        let read = Duration::try_from_secs_f64(f64::from_le_bytes(at))
+            .map(|since| Frame {
                 captured: SystemTime::UNIX_EPOCH + since,
                 luma,
             })
-        });
+            .map_err(|e| Error::new(ErrorKind::InvalidData, e));
         Some(read)
     }
 }
@@ -91,5 +95,25 @@ mod tests {
         assert!(back[1].luma == frame.luma);
         let off = back[0].captured.duration_since(frame.captured);
         assert!(off.unwrap_or_default() < Duration::from_micros(2));
+    }
+
+    #[test]
+    fn a_frame_cut_off_by_a_kill_ends_the_clip() {
+        let path = std::env::temp_dir().join(format!("slens-cut-{}", std::process::id()));
+        let frame = Frame {
+            captured: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+            luma: vec![7; 2 * WIDTH * HEIGHT],
+        };
+        let mut w = Writer::create(&path).unwrap();
+        w.write(&frame).unwrap();
+        w.write(&frame).unwrap();
+        w.finish().unwrap();
+        let length = std::fs::metadata(&path).unwrap().len();
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(length - 1000).unwrap();
+        let back: Vec<Result<Frame>> = Reader::open(&path).unwrap().collect();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(back.len(), 1);
+        assert!(back[0].is_ok());
     }
 }
